@@ -2,6 +2,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { statusColor } from "../components/ui";
+import { getGoatZone, getStableZonePosition, healthyZonePosition, zoneDefFor } from "./zones";
 
 const COLORS = { green: "#35c46f", amber: "#e9a13b", red: "#e5534b", grey: "#7d8694" };
 
@@ -19,6 +20,12 @@ export function mulberry32(seed: number) {
   };
 }
 
+/**
+ * Zone-based layout: health status decides the pen, presence decides
+ * "outside". Positions are deterministic per goat id (stable across
+ * renders). Kept as a thin wrapper so existing call sites stay valid;
+ * new call sites should use zoneLayout(goat, zoneIndex).
+ */
 export function goatLayout(index: number, missing: boolean): {
   position: [number, number, number];
   rotationY: number;
@@ -45,6 +52,52 @@ export function goatLayout(index: number, missing: boolean): {
   };
 }
 
+/**
+ * Zone-aware layout: computes the goat's zone from live status and returns
+ * a stable deterministic position inside that pen.
+ */
+export function zoneLayout(goat: { goat_id: string; presence_status: string; health_status: string }, zoneIndex: number): {
+  position: [number, number, number];
+  rotationY: number;
+  scale: number;
+  fur: string;
+} {
+  const zone = getGoatZone(goat);
+  const rnd = mulberry32(mulberrySeedFromId(goat.goat_id));
+  let position: [number, number, number];
+  if (zone === "outside") {
+    // Virtual representation only — NOT a detected location.
+    position = [15.5 + rnd() * 3, 0, 2 + rnd() * 5];
+  } else if (zone === "healthy") {
+    position = healthyZonePosition(goat.goat_id, zoneIndex, 25);
+  } else {
+    const def = zoneDefFor(zone);
+    position = def
+      ? getStableZonePosition(def, goat.goat_id, zoneIndex)
+      : healthyZonePosition(goat.goat_id, zoneIndex, 25);
+  }
+  return {
+    position,
+    rotationY: rnd() * Math.PI * 2,
+    scale: 0.85 + rnd() * 0.4,
+    fur: FURS[zoneIndex % FURS.length],
+  };
+}
+
+function mulberrySeedFromId(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (Math.imul(31, h) + id.charCodeAt(i)) | 0;
+  return Math.abs(h);
+}
+
+export type GoatLayout = ReturnType<typeof goatLayout>;
+
+export interface GoatLike {
+  goat_id: string;
+  presence_status: string;
+  health_status: string;
+}
+
 export function useStatusColor(goat: Parameters<typeof statusColor>[0]) {
   return COLORS[statusColor(goat)];
 }
@@ -54,14 +107,19 @@ export function useStatusColor(goat: Parameters<typeof statusColor>[0]) {
  * muzzle, drooping ears, swept-back horns, four legs with hooves, tail,
  * and a status-lit collar ring. Clickable via group onClick.
  */
-export function GoatModel({ goat, index, selected, onClick, children }: {
+export function GoatModel({ goat, index, selected, onClick, children, layout: layoutProp }: {
   goat: Parameters<typeof statusColor>[0];
   index: number;
   selected: boolean;
   onClick: () => void;
   children?: (statusColorHex: string) => React.ReactNode;
+  /** Precomputed zone layout; computed internally when omitted. */
+  layout?: GoatLayout;
 }) {
-  const layout = useMemo(() => goatLayout(index, goat.presence_status === "missing"), [index, goat.presence_status]);
+  const layout = useMemo(
+    () => layoutProp ?? goatLayout(index, goat.presence_status === "missing"),
+    [layoutProp, index, goat.presence_status]
+  );
   const group = useRef<THREE.Group>(null);
   const head = useRef<THREE.Group>(null);
   const tail = useRef<THREE.Group>(null);
@@ -172,6 +230,13 @@ export function GoatModel({ goat, index, selected, onClick, children }: {
           {furMat}
         </mesh>
       </group>
+      {/* Invisible enlarged hitbox: reliable clicking from God View altitude.
+          NOTE: visible={false} would be skipped by raycasting, so we use a
+          fully transparent material instead. */}
+      <mesh position={[0, 0.75, 0]} onClick={onClick}>
+        <cylinderGeometry args={[0.75, 0.75, 1.8, 8]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
       {/* Status collar: soft glowing ring identifies health at a glance */}
       <mesh position={[0, 0.98, 0.36]} rotation={[Math.PI / 2, 0, 0]}>
         <torusGeometry args={[0.15, 0.035, 8, 20]} />

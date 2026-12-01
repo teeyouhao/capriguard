@@ -571,3 +571,29 @@ h1.page-title { font-size: 22px; margin: 2px 0 14px; font-weight: 700; }
     padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* God View legend */
+.god-legend {
+  position: absolute;
+  bottom: 120px;
+  left: 14px;
+  z-index: 10;
+  background: rgba(18, 27, 38, 0.85);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--text-secondary);
+}
+.god-legend strong { color: var(--text-primary); font-size: 12px; }
+.legend-dot {
+  display: inline-block;
+  width: 9px; height: 9px;
+  border-radius: 999px;
+  margin-right: 7px;
+  vertical-align: 0.5px;
+}

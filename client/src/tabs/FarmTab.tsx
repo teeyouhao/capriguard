@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import * as THREE from "three";
 import { apiGet, type FarmSummary, type Goat, type SupervisorAnswer } from "../api";
@@ -8,7 +8,9 @@ import { SceneErrorBoundary } from "../components/SceneErrorBoundary";
 import { computeSkyState, DayNightSky, WeatherEffects, DriftingClouds, type Weather } from "../three/DayNightSky";
 import { NightLights } from "../three/NightLights";
 import { FarmEnvironment } from "../three/FarmEnvironment";
-import { GoatModel, goatLayout } from "../three/GoatModel";
+import { GoatModel, zoneLayout } from "../three/GoatModel";
+import { FarmStatusZones } from "../three/FarmStatusZones";
+import { getGoatZone } from "../three/zones";
 import { OwnerModel } from "../three/OwnerModel";
 import { FarmCameraController, HighlightRing, type CameraGoal } from "../three/CameraRig";
 import { GoatHealthFlag, conditionLabel, computeFlags } from "../three/GoatHealthFlag";
@@ -24,7 +26,7 @@ const COLORS = { green: "#35c46f", amber: "#e9a13b", red: "#e5534b", grey: "#7d8
 const supervisorPosRef: React.MutableRefObject<[number, number, number]> = { current: [0, 0, 4] };
 
 function Scene({ goats, selectedId, onSelectGoat, onOpenSupervisor, now, weather,
-  supervisorState, supervisorGesture, highlightedGoats, reducedMotion }: {
+  supervisorState, supervisorGesture, highlightedGoats, reducedMotion, zoneIndexOf }: {
   goats: Goat[];
   selectedId: string | null;
   onSelectGoat: (id: string) => void;
@@ -35,8 +37,19 @@ function Scene({ goats, selectedId, onSelectGoat, onOpenSupervisor, now, weather
   supervisorGesture: Gesture;
   highlightedGoats: Set<string>;
   reducedMotion: boolean;
+  zoneIndexOf: Map<string, number>;
 }) {
   const flags = useMemo(() => computeFlags(goats), [goats]);
+  const layoutFor = useCallback((g: Goat) => zoneLayout(g, zoneIndexOf.get(g.goat_id) ?? 0), [zoneIndexOf]);
+  const penCounts = useMemo(() => {
+    const c = { sick: 0, critical: 0 };
+    for (const g of goats) {
+      const z = getGoatZone(g);
+      if (z === "sick") c.sick += 1;
+      if (z === "critical") c.critical += 1;
+    }
+    return c;
+  }, [goats]);
 
   return (
     <>
@@ -46,15 +59,17 @@ function Scene({ goats, selectedId, onSelectGoat, onOpenSupervisor, now, weather
       <DriftingClouds weather={weather} />
 
       <FarmEnvironment />
+      <FarmStatusZones counts={penCounts} />
 
-      {goats.map((g, i) => {
-        const layout = goatLayout(i, g.presence_status === "missing");
+      {goats.map((g) => {
+        const layout = layoutFor(g);
         const highlighted = highlightedGoats.has(g.goat_id);
         return (
           <group key={g.goat_id}>
-            <GoatModel goat={g} index={i}
+            <GoatModel goat={g} index={goats.indexOf(g)}
               selected={selectedId === g.goat_id || highlighted}
-              onClick={() => onSelectGoat(g.goat_id)} />
+              onClick={() => onSelectGoat(g.goat_id)}
+              layout={layout} />
             {/* Temporary emphasis ring for chat-mentioned goats */}
             <HighlightRing position={layout.position} active={highlighted} />
           </group>
@@ -63,9 +78,9 @@ function Scene({ goats, selectedId, onSelectGoat, onOpenSupervisor, now, weather
 
       {/* Permanent health flags: sick=amber, critical=red (clickable) */}
       {flags.map((f) => {
-        const idx = goats.findIndex((g) => g.goat_id === f.goatId);
-        if (idx < 0) return null;
-        const layout = goatLayout(idx, goats[idx].presence_status === "missing");
+        const goat = goats.find((g) => g.goat_id === f.goatId);
+        if (!goat) return null;
+        const layout = layoutFor(goat);
         const pos: [number, number, number] = [layout.position[0], 2.1, layout.position[2]];
         return (
           <GoatHealthFlag
@@ -101,6 +116,16 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [selected, setSelected] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
+  const zoneIndexOf = useMemo(() => {
+    const counters: Record<string, number> = { healthy: 0, sick: 0, critical: 0 };
+    const map = new Map<string, number>();
+    for (const g of goats) {
+      const z = getGoatZone(g);
+      map.set(g.goat_id, counters[z] ?? 0);
+      counters[z] = (counters[z] ?? 0) + 1;
+    }
+    return map;
+  }, [goats]);
   const [now, setNow] = useState(new Date());
   const [weatherOverride, setWeatherOverride] = useState<Weather | null>(null);
   const [muted, setMuted] = useState(false);
@@ -141,7 +166,9 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
     setSelected(id);
     const goat = goats.find((g) => g.goat_id === id);
     if (goat && !muted) playGoatSound(moodForGoat(goat));
-    setCameraGoal({ type: "goatFocus", goatId: id, position: goatLayout(goats.findIndex((g) => g.goat_id === id), goat?.presence_status === "missing").position });
+    if (goat) {
+      setCameraGoal({ type: "goatFocus", goatId: id, position: zoneLayout(goat, zoneIndexOf.get(id) ?? 0).position });
+    }
   }
 
   function handleOpenChat() {
@@ -155,8 +182,20 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
     setChatOpen(false);
     setHighlightedGoats(new Set());
     setSupervisorAnimationState("walking");
-    // Only return to overview if the user hasn't focused a goat afterwards.
-    if (!selected) setCameraGoal({ type: "overview" });
+    // Return to God View if that's where the user came from, else overview.
+    if (!selected) setCameraGoal(godViewActive ? { type: "godView" } : { type: "overview" });
+  }
+
+  // ---- God View ----
+  const [godViewActive, setGodViewActive] = useState(false);
+
+  function toggleGodView() {
+    setGodViewActive((active) => {
+      const next = !active;
+      setSelected(null);
+      setCameraGoal(next ? { type: "godView" } : { type: "overview" });
+      return next;
+    });
   }
 
   /** Clicking an affected goat inside the chat: goat click priority wins; chat stays open. */
@@ -199,8 +238,26 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
             <AnimatedNumber value={summary?.open_alerts ?? 0} flash="var(--critical)" /><span className="l">Alerts</span>
           </button>
         </div>
+        <button
+          className={`icon-btn ${godViewActive ? "active" : ""}`}
+          onClick={toggleGodView}
+          aria-label="Enter God View"
+          aria-pressed={godViewActive}
+          title={godViewActive ? "Exit God View" : "God View (top-down)"}
+          style={{ width: 40, height: 40, fontSize: 17, alignSelf: "center" }}
+        >🗺</button>
         <button className="fab" onClick={handleOpenChat} aria-label="Talk to the farm supervisor" title="Talk to Supervisor">💬</button>
       </div>
+
+      {godViewActive && (
+        <div className="god-legend" role="note" aria-label="Zone legend">
+          <strong>Zone legend</strong>
+          <div><span className="legend-dot" style={{ background: "var(--success)" }} /> Healthy Herd · {goats.filter((g) => getGoatZone(g) === "healthy").length}</div>
+          <div><span className="legend-dot" style={{ background: "var(--warning)" }} /> Observation · {goats.filter((g) => getGoatZone(g) === "sick").length}</div>
+          <div><span className="legend-dot" style={{ background: "var(--critical)" }} /> Critical Isolation · {goats.filter((g) => getGoatZone(g) === "critical").length}</div>
+          <div><span className="legend-dot" style={{ background: "var(--text-secondary)" }} /> Outside · {goats.filter((g) => getGoatZone(g) === "outside").length}</div>
+        </div>
+      )}
 
       {/* Compact clock + weather widget */}
       <div style={{ position: "absolute", top: 12, right: 14, zIndex: 10, display: "flex", gap: 8, alignItems: "flex-start", flexDirection: "column" }}>
@@ -265,6 +322,7 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
               supervisorGesture={supervisorGesture}
               highlightedGoats={highlightedGoats}
               reducedMotion={reducedMotion}
+              zoneIndexOf={zoneIndexOf}
             />
           </Suspense>
           <FarmCameraController mode={cameraGoal} controls={controlsRef} />

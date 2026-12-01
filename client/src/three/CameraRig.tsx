@@ -3,9 +3,11 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { SupervisorAnimationState } from "./supervisorAnimation";
+import { OUTER_BOUNDS } from "./zones";
 
 export type CameraMode =
   | { type: "overview" }
+  | { type: "godView" }
   | { type: "goatFocus"; goatId: string; position: [number, number, number] }
   | { type: "supervisorConversation"; supervisorPosition: [number, number, number] };
 
@@ -49,6 +51,25 @@ export function FarmCameraController({ mode, controls, onRequestDone }: {
       dest.current.set(x + 2.6, y + 1.9, z + 3.4);
       destLook.current.set(x, y + 0.8, z);
       flying.current = true;
+    } else if (mode.type === "godView") {
+      // Save the current shot once per god-view session so Exit restores it.
+      if (!saved.current || saved.current.for !== "godView") {
+        saved.current = {
+          for: "godView",
+          state: {
+            position: camera.position.clone(),
+            target: controls.current?.target.clone() ?? OVERVIEW_LOOK.clone(),
+          },
+        };
+      }
+      // Derived from farm bounds: high angled top-down (≈72°) that fits the
+      // whole outer fence in view, with margin for the pens and flags.
+      const { halfW, halfD } = OUTER_BOUNDS;
+      const span = Math.max(halfW * 2, halfD * 2.6) * 1.45; // fit margin
+      const dist = span / (2 * Math.tan((24 * Math.PI) / 180)); // vertical half-fov ≈24° (fov 48)
+      dest.current.set(0, dist * 0.92, dist * 0.34); // ≈70° elevation, slightly south
+      destLook.current.set(0, 0, 0.5);
+      flying.current = true;
     } else if (mode.type === "supervisorConversation") {
       // Save the current shot once per conversation.
       if (!saved.current || saved.current.for !== "conversation") {
@@ -85,17 +106,21 @@ export function FarmCameraController({ mode, controls, onRequestDone }: {
 
   useFrame((_, delta) => {
     if (!flying.current || !controls.current) return;
-    // Frame-rate independent damping.
+    // Frame-rate independent damping. During flight we update position and
+    // target WITHOUT controls.update() so the polar-angle clamps can't yank
+    // the camera back mid-flight (e.g. arriving at a steep God View angle).
     const p = 1 - Math.exp(-5 * delta);
     const t = 1 - Math.exp(-6 * delta);
     camera.position.lerp(dest.current, p);
     controls.current.target.lerp(destLook.current, t);
-    controls.current.update();
+    camera.lookAt(controls.current.target);
     const done =
       camera.position.distanceTo(dest.current) < 0.06 &&
       controls.current.target.distanceTo(destLook.current) < 0.06;
     if (done) {
       flying.current = false;
+      // Re-sync OrbitControls internals now that we've arrived.
+      controls.current.update();
       onRequestDone?.();
     }
   });
@@ -104,9 +129,12 @@ export function FarmCameraController({ mode, controls, onRequestDone }: {
     <OrbitControls
       ref={controls}
       target={[0, 0.5, 0]}
-      maxPolarAngle={Math.PI / 2.15}
+      // God View: strongly limit rotation so the overhead reading is preserved;
+      // normal mode: free orbit under the ground plane.
+      minPolarAngle={mode.type === "godView" ? 0.12 : 0.15}
+      maxPolarAngle={mode.type === "godView" ? Math.PI / 2 - 0.02 : Math.PI / 2.15}
       minDistance={2}
-      maxDistance={45}
+      maxDistance={60}
       enablePan
     />
   );

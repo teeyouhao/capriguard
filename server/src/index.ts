@@ -11,6 +11,7 @@ import { MiaEngine } from "./mia.js";
 import { ScanOrchestrator } from "./orchestrator.js";
 import { MockMLProvider, MockScanSource } from "./providers.js";
 import { RuleBasedSupervisorProvider } from "./supervisor.js";
+import { AuthService } from "./auth.js";
 import { validateDataset } from "./validation.js";
 import type { FarmDataset } from "./types.js";
 
@@ -58,6 +59,28 @@ const orchestrator = new ScanOrchestrator(db, clock, mlProvider, bus, {
 // Initial MIA evaluation at startup (safe under DatasetClock: timestamps match).
 mia.evaluateAll();
 
+// ---- Authentication: seed users from env on startup ----
+// No credentials live in the repository; provide them via .env (see .env.example).
+const authService = new AuthService(db);
+const adminUser = process.env.ADMIN_USERNAME;
+const adminPassword = process.env.ADMIN_PASSWORD;
+if (adminUser && adminPassword && !db.findUserByUsername(adminUser)) {
+  authService.createUser(adminUser, adminPassword, "owner");
+  console.log(`Seeded admin user "${adminUser}" (role: owner) from environment`);
+}
+const supervisorUser = process.env.SUPERVISOR_USERNAME;
+const supervisorPassword = process.env.SUPERVISOR_PASSWORD;
+if (supervisorUser && supervisorPassword && !db.findUserByUsername(supervisorUser)) {
+  authService.createUser(supervisorUser, supervisorPassword, "supervisor");
+  console.log(`Seeded supervisor user "${supervisorUser}" (role: supervisor) from environment`);
+}
+const viewerUser = process.env.VIEWER_USERNAME;
+const viewerPassword = process.env.VIEWER_PASSWORD;
+if (viewerUser && viewerPassword && !db.findUserByUsername(viewerUser)) {
+  authService.createUser(viewerUser, viewerPassword, "viewer");
+  console.log(`Seeded viewer user "${viewerUser}" (role: viewer) from environment`);
+}
+
 const app = createApp({
   db,
   clock,
@@ -67,6 +90,7 @@ const app = createApp({
   supervisor: new RuleBasedSupervisorProvider(),
   scanSource: new MockScanSource(() => db.listGoats()[0]?.tag_id ?? "RFID-0001"),
   lowConfidenceThreshold: parseFloat(process.env.LOW_CONFIDENCE_THRESHOLD ?? "0.55"),
+  auth: authService,
 });
 
 const server = http.createServer(app);

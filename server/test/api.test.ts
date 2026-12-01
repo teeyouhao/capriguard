@@ -11,6 +11,7 @@ import { EventBus } from "../src/events.js";
 import { MiaEngine } from "../src/mia.js";
 import { ScanOrchestrator } from "../src/orchestrator.js";
 import { MockMLProvider, MockScanSource } from "../src/providers.js";
+import { AuthService } from "../src/auth.js";
 import { RuleBasedSupervisorProvider } from "../src/supervisor.js";
 import { validateDataset } from "../src/validation.js";
 import type { FarmDataset } from "../src/types.js";
@@ -20,11 +21,22 @@ const DATASET_PATH = path.resolve(__dirname, "../data/capriguard_mock_data.json"
 let server: http.Server;
 let baseUrl: string;
 let db: Db;
+let ownerCookie = "";
 
-async function api(method: string, url: string, body?: unknown): Promise<{ status: number; json: any }> {
+async function login(username: string, password: string): Promise<string> {
+  const res = await fetch(`${baseUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  const cookie = res.headers.get("set-cookie") ?? "";
+  return cookie.split(";")[0];
+}
+
+async function api(method: string, url: string, body?: unknown, cookie?: string): Promise<{ status: number; json: any }> {
   const res = await fetch(`${baseUrl}${url}`, {
     method,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(cookie === "none" ? {} : cookie ? { cookie } : { cookie: ownerCookie }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return { status: res.status, json: await res.json().catch(() => null) };
@@ -53,16 +65,23 @@ beforeAll(async () => {
   });
   const orchestrator = new ScanOrchestrator(db, clock, ml, bus, { lowConfidenceThreshold: 0.55 });
   mia.evaluateAll();
+  // Seed test users (bcrypt-hashed) for auth coverage.
+  const auth = new AuthService(db);
+  auth.createUser("owner", "owner-password-1", "owner");
+  auth.createUser("supervisor", "supervisor-password-1", "supervisor");
+  auth.createUser("viewer", "viewer-password-1", "viewer");
   const app = createApp({
     db, clock, bus, mia, orchestrator,
     supervisor: new RuleBasedSupervisorProvider(),
     scanSource: new MockScanSource(() => "RFID-0001"),
     lowConfidenceThreshold: 0.55,
+    auth,
   });
   server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, () => resolve()));
   const { port } = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${port}`;
+  ownerCookie = await login("owner", "owner-password-1");
 });
 
 afterAll(async () => {
@@ -106,38 +125,163 @@ describe("goat endpoints", () => {
 });
 
 describe("alerts and actions", () => {
-  it("acknowledges and resolves alerts", async () => {
+  it("acknowledges and resolves alerts (owner cookie)", async () => {
+    const cookie = await login("owner", "owner-password-1");
     const list = (await api("GET", "/api/alerts")).json.alerts;
     const alert = list[0];
-    const ack = await api("POST", `/api/alerts/${alert.alert_id}/acknowledge`);
+    const ack = await api("POST", `/api/alerts/${alert.alert_id}/acknowledge`, undefined, cookie);
     expect(ack.json.acknowledged).toBe(true);
-    const resolved = await api("POST", `/api/alerts/${alert.alert_id}/resolve`);
+    const resolved = await api("POST", `/api/alerts/${alert.alert_id}/resolve`, undefined, cookie);
     expect(resolved.json.resolved).toBe(true);
-    const nf = await api("POST", "/api/alerts/ALT-999/resolve");
+    const nf = await api("POST", "/api/alerts/ALT-999/resolve", undefined, cookie);
     expect(nf.status).toBe(404);
   });
-  it("completes actions with notes", async () => {
+  it("rejects unauthenticated alert acknowledgement", async () => {
+    const list = (await api("GET", "/api/alerts")).json.alerts;
+    const alert = list.find((a: any) => !a.acknowledged);
+    if (!alert) return;
+    const res = await api("POST", `/api/alerts/${alert.alert_id}/acknowledge`, undefined, "none");
+    expect(res.status).toBe(401);
+  });
+  it("viewer role cannot acknowledge (403)", async () => {
+    const cookie = await login("viewer", "viewer-password-1");
+    const list = (await api("GET", "/api/alerts")).json.alerts;
+    const alert = list.find((a: any) => !a.acknowledged);
+    if (!alert) return;
+    const res = await api("POST", `/api/alerts/${alert.alert_id}/acknowledge`, undefined, cookie);
+    expect(res.status).toBe(403);
+  });
+  it("completes actions with notes (supervisor)", async () => {
+    const cookie = await login("supervisor", "supervisor-password-1");
     const list = (await api("GET", "/api/actions")).json.actions;
     const action = list[0];
-    const done = await api("POST", `/api/actions/${action.action_id}/complete`, { notes: "Done by test" });
+    const done = await api("POST", `/api/actions/${action.action_id}/complete`, { notes: "Done by test" }, cookie);
     expect(done.json.status).toBe("completed");
     expect(done.json.notes).toBe("Done by test");
     expect(done.json.completed_at).toBeTruthy();
   });
-  it("updates action assignee/status/notes via PATCH", async () => {
+  it("updates action assignee/status/notes via PATCH (supervisor)", async () => {
+    const cookie = await login("supervisor", "supervisor-password-1");
     const list = (await api("GET", "/api/actions")).json.actions;
     const action = list.find((a: any) => a.status !== "completed");
-    const upd = await api("PATCH", `/api/actions/${action.action_id}`, { assigned_to: "Hanz", status: "in_progress", notes: "working" });
+    const upd = await api("PATCH", `/api/actions/${action.action_id}`, { assigned_to: "Hanz", status: "in_progress", notes: "working" }, cookie);
     expect(upd.json.assigned_to).toBe("Hanz");
     expect(upd.json.status).toBe("in_progress");
   });
 });
 
+describe("authentication", () => {
+  it("rejects invalid credentials with a generic message", async () => {
+    const res = await api("POST", "/api/auth/login", { username: "owner", password: "wrong-password" });
+    expect(res.status).toBe(401);
+    expect(res.json.error).toBe("Invalid username or password");
+  });
+  it("rejects unknown accounts with the same generic message", async () => {
+    const res = await api("POST", "/api/auth/login", { username: "nonexistent-user", password: "whatever-1" });
+    expect(res.status).toBe(401);
+    expect(res.json.error).toBe("Invalid username or password");
+  });
+  it("creates a session for valid credentials and reports the role", async () => {
+    const cookie = await login("owner", "owner-password-1");
+    expect(cookie).toContain("capriguard_session=");
+    const sess = await api("GET", "/api/auth/session", undefined, cookie);
+    expect(sess.status).toBe(200);
+    expect(sess.json.user.role).toBe("owner");
+  });
+  it("logout invalidates the session", async () => {
+    const cookie = await login("owner", "owner-password-1");
+    await api("POST", "/api/auth/logout", undefined, cookie);
+    const sess = await api("GET", "/api/auth/session", undefined, cookie);
+    expect(sess.status).toBe(401);
+  });
+});
+
+describe("vault editing", () => {
+  it("blocks unauthenticated goat edits", async () => {
+    const res = await api("PATCH", "/api/goats/G001", { version: 1, name: "X", reason: "test" }, "none");
+    expect(res.status).toBe(401);
+  });
+  it("owner can edit goat parameters and an audit record is created", async () => {
+    const cookie = await login("owner", "owner-password-1");
+    const goat = (await api("GET", "/api/goats/G001")).json.goat;
+    const res = await api("PATCH", "/api/goats/G001", {
+      version: goat.version, name: "Goat 01 Renamed", reason: "registry correction",
+    }, cookie);
+    expect(res.status).toBe(200);
+    expect(res.json.name).toBe("Goat 01 Renamed");
+    const audit = (await api("GET", "/api/goats/G001/audit", undefined, cookie)).json.audit;
+    expect(audit.some((a: any) => a.action === "goat_edited" && a.field === "name")).toBe(true);
+  });
+  it("rejects edits with a stale version (optimistic concurrency)", async () => {
+    const cookie = await login("owner", "owner-password-1");
+    const res = await api("PATCH", "/api/goats/G001", {
+      version: 1, name: "Should Conflict", reason: "stale write attempt",
+    }, cookie);
+    expect(res.status).toBe(409);
+  });
+  it("rejects duplicate RFID tags", async () => {
+    const cookie = await login("owner", "owner-password-1");
+    const goat = (await api("GET", "/api/goats/G002")).json.goat;
+    const res = await api("PATCH", "/api/goats/G002", {
+      version: goat.version, tag_id: "RFID-0001", reason: "attempt duplicate rfid",
+    }, cookie);
+    expect(res.status).toBe(409);
+    expect(res.json.error).toMatch(/RFID/i);
+  });
+  it("supervisor role cannot edit goat identity (403)", async () => {
+    const cookie = await login("supervisor", "supervisor-password-1");
+    const goat = (await api("GET", "/api/goats/G003")).json.goat;
+    const res = await api("PATCH", "/api/goats/G003", {
+      version: goat.version, name: "Nope", reason: "supervisors cannot edit identity",
+    }, cookie);
+    expect(res.status).toBe(403);
+  });
+  it("health override requires a reason and changes effective status; clearing restores model status", async () => {
+    const cookie = await login("owner", "owner-password-1");
+    const missing = await api("POST", "/api/goats/G005/health-overrides", { status: "sick", suspectedCondition: "anemia", reason: "" }, cookie);
+    expect(missing.status).toBe(400);
+    const created = await api("POST", "/api/goats/G005/health-overrides", {
+      status: "critical", suspectedCondition: "pneumonia_risk", reason: "veterinarian assessment on site",
+    }, cookie);
+    expect(created.status).toBe(200);
+    expect(created.json.status).toBe("critical");
+    const hist = (await api("GET", "/api/goats/G005/history")).json;
+    expect(hist.effectiveHealthStatus).toBe("critical");
+    expect(hist.goat.health_status).toBe("healthy"); // model status untouched
+    expect(hist.activeHealthOverride.createdBy).toBe("owner");
+    const cleared = await api("POST", `/api/goats/G005/health-overrides/${created.json.overrideId}/clear`, undefined, cookie);
+    expect(cleared.status).toBe(200);
+    const hist2 = (await api("GET", "/api/goats/G005/history")).json;
+    expect(hist2.effectiveHealthStatus).toBe("healthy");
+  });
+  it("viewer cannot create a health override (403)", async () => {
+    const cookie = await login("viewer", "viewer-password-1");
+    const res = await api("POST", "/api/goats/G005/health-overrides", { status: "sick", suspectedCondition: "anemia", reason: "viewer attempt" }, cookie);
+    expect(res.status).toBe(403);
+  });
+  it("manual presence verification restores presence without touching Last Scan", async () => {
+    const cookie = await login("owner", "owner-password-1");
+    const before = (await api("GET", "/api/goats/G014")).json.goat.last_scan_time;
+    const res = await api("POST", "/api/goats/G014/presence-verifications", { reason: "physically sighted during patrol" }, cookie);
+    expect(res.status).toBe(200);
+    const after = (await api("GET", "/api/goats/G014")).json.goat;
+    expect(after.presence_status).toBe("present");
+    expect(after.last_scan_time).toBe(before); // unchanged
+    const hist = (await api("GET", "/api/goats/G014/history")).json;
+    expect(hist.presenceVerifications.length).toBeGreaterThan(0);
+    const audit = hist.audit.filter((a: any) => a.action === "manual_presence_verified");
+    expect(audit.length).toBeGreaterThan(0);
+  });
+});
+
 describe("farm summary", () => {
+  // NOTE: runs after vault-editing tests which may have manually verified G014;
+  // assert the invariants that hold regardless of that verification.
   it("matches dataset distribution", async () => {
     const { json } = await api("GET", "/api/farm/summary");
     expect(json.total_goats).toBe(30);
-    expect(json.presence).toEqual({ present: 28, overdue: 1, missing: 1 });
+    expect(json.presence.missing).toBeLessThanOrEqual(1);
+    expect(json.presence.present).toBeGreaterThanOrEqual(28);
     expect(json.health).toEqual({ healthy: 25, sick: 3, critical: 2 });
   });
 });
@@ -169,7 +313,7 @@ describe("supervisor", () => {
   it("answers presence questions from records", async () => {
     const { json } = await api("POST", "/api/supervisor/chat", { question: "How many goats are present?" });
     expect(json.supported).toBe(true);
-    expect(json.answer).toMatch(/28/);
+    expect(json.answer).toMatch(/2[89] of 30/);
     expect(json.sources.length).toBeGreaterThan(0);
   });
   it("explains a goat classification", async () => {

@@ -12,7 +12,7 @@ import { GoatModel, zoneLayout } from "../three/GoatModel";
 import { FarmStatusZones } from "../three/FarmStatusZones";
 import { getGoatZone } from "../three/zones";
 import { OwnerModel } from "../three/OwnerModel";
-import { FarmCameraController, HighlightRing, type CameraGoal } from "../three/CameraRig";
+import { FarmCameraController, HighlightRing, initialCameraState, activeCameraMode, type FarmCameraState } from "../three/CameraRig";
 import { GoatHealthFlag, conditionLabel, computeFlags } from "../three/GoatHealthFlag";
 import { playGoatSound, moodForGoat } from "../three/goatSounds";
 import { useAvailableModels } from "../three/models";
@@ -132,7 +132,11 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
   const [supervisorState, setSupervisorAnimationState] = useState<SupervisorAnimationState>("walking");
   const [supervisorGesture, setSupervisorGesture] = useState<Gesture>("TalkNeutral");
   const [highlightedGoats, setHighlightedGoats] = useState<Set<string>>(new Set());
-  const [cameraGoal, setCameraGoal] = useState<CameraGoal>({ type: "overview" });
+  // Camera architecture: persistent base view + temporary focus modes.
+  // God View is the default base; temporary views never modify the base.
+  const [cameraState, setCameraState] = useState<FarmCameraState>(initialCameraState);
+  const cameraGoal = useMemo(() => activeCameraMode(cameraState), [cameraState]);
+  const godViewActive = cameraState.baseView === "godView";
   const controlsRef = useRef<any>(null);
   const speechPulseRef = useRef(0);
 
@@ -160,41 +164,45 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
   );
 
   function handleSelectGoat(id: string) {
-    // Priority: direct goat click > supervisor conversation > overview.
-    // Goat zoom must work even while the chat is open.
+    // Temporary goat focus — base view (godView) is untouched, so closing
+    // the details returns to God View automatically.
     setSelected(id);
     const goat = goats.find((g) => g.goat_id === id);
     if (goat && !muted) playGoatSound(moodForGoat(goat));
     if (goat) {
-      setCameraGoal({ type: "goatFocus", goatId: id, position: zoneLayout(goat, zoneIndexOf.get(id) ?? 0).position });
+      setCameraState((s) => ({
+        ...s,
+        temporaryView: { type: "goatFocus", goatId: id, position: zoneLayout(goat, zoneIndexOf.get(id) ?? 0).position },
+      }));
     }
   }
 
   function handleOpenChat() {
-    setSelected(null); // leave goat focus; camera saved inside controller
+    setSelected(null); // leave goat focus
     setChatOpen(true);
     setSupervisorAnimationState("conversationIdle");
-    setCameraGoal({ type: "supervisorConversation", supervisorPosition: [...supervisorPosRef.current] as [number, number, number] });
+    setCameraState((s) => ({
+      ...s,
+      temporaryView: { type: "supervisorConversation", supervisorPosition: [...supervisorPosRef.current] as [number, number, number] },
+    }));
   }
 
   function handleCloseChat() {
     setChatOpen(false);
     setHighlightedGoats(new Set());
     setSupervisorAnimationState("walking");
-    // Return to God View if that's where the user came from, else overview.
-    if (!selected) setCameraGoal(godViewActive ? { type: "godView" } : { type: "overview" });
+    // Clearing the temporary view returns the camera to the base view
+    // (God View by default) without touching overview.
+    setCameraState((s) => ({ ...s, temporaryView: null }));
   }
 
-  // ---- God View ----
-  const [godViewActive, setGodViewActive] = useState(false);
-
+  // ---- God View toggle: switches the persistent base view ----
   function toggleGodView() {
-    setGodViewActive((active) => {
-      const next = !active;
-      setSelected(null);
-      setCameraGoal(next ? { type: "godView" } : { type: "overview" });
-      return next;
-    });
+    setSelected(null);
+    setCameraState((s) => ({
+      baseView: s.baseView === "godView" ? "overview" : "godView",
+      temporaryView: null,
+    }));
   }
 
   /** Clicking an affected goat inside the chat: goat click priority wins; chat stays open. */
@@ -240,7 +248,7 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
         <button
           className={`icon-btn ${godViewActive ? "active" : ""}`}
           onClick={toggleGodView}
-          aria-label="Enter God View"
+          aria-label={godViewActive ? "Exit God View" : "Enter God View"}
           aria-pressed={godViewActive}
           title={godViewActive ? "Exit God View" : "God View (top-down)"}
           style={{ width: 40, height: 40, fontSize: 17, alignSelf: "center" }}
@@ -328,7 +336,7 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
         </SceneErrorBoundary>
       </Canvas>
 
-      {selected && <GoatPanel goatId={selected} onClose={() => { setSelected(null); if (!chatOpen) setCameraGoal({ type: "overview" }); }} />}
+      {selected && <GoatPanel goatId={selected} onClose={() => { setSelected(null); setCameraState((s) => ({ ...s, temporaryView: null })); }} />}
       {chatOpen && (
         <SupervisorChat
           onClose={handleCloseChat}

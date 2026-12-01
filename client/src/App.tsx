@@ -1,38 +1,57 @@
 import { useEffect, useRef, useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import FarmTab from "./tabs/FarmTab";
 import VaultTab from "./tabs/VaultTab";
 import InsightsTab from "./tabs/InsightsTab";
+import LoginPage from "./auth/LoginPage";
 import { FloatingNavigation, type Tab } from "./components/FloatingNavigation";
-import { apiGet, type FarmSummary } from "./api";
+import { AuthProvider, useAuth } from "./auth/AuthContext";
+import { apiGet, apiPost, type FarmSummary } from "./api";
 import { directionFor, pageVariants, prefersReducedMotion } from "./motion/tokens";
 
-export default function App() {
-  const [tab, setTab] = useState<Tab>("farm");
+/** Blocks the app (including the 3D farm) until authenticated. */
+function RequireAuth({ children }: { children: React.ReactNode }) {
+  const { user, loading, logout } = useAuth();
+  const location = useLocation();
+  if (loading) {
+    return <div className="login-page"><div className="login-card"><p className="loading">Checking session…</p></div></div>;
+  }
+  if (!user) return <Navigate to="/login" replace />;
+  return (
+    <>
+      <button className="logout-btn act" onClick={() => logout()} aria-label="Sign out" title={`Sign out (${user.username})`}>
+        Sign out
+      </button>
+      {children}
+    </>
+  );
+}
+
+/** Redirects authenticated users away from /login. */
+function PublicOnly({ children }: { children: React.ReactNode }) {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  if (user) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
+function MainApp() {
+  const location = useLocation();
+  const tab: Tab = location.pathname === "/vault" ? "vault" : location.pathname === "/insights" ? "insights" : "farm";
   const [summary, setSummary] = useState<FarmSummary | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const reduced = useRef(prefersReducedMotion()).current;
   const prevTab = useRef<Tab>("farm");
 
-  useEffect(() => handleWs(), []);
-
-  const changeTab = (next: Tab) => {
-    prevTab.current = tab;
-    setTab(next);
-    setRefreshKey((k) => k + 1);
-  };
-
-  const direction = directionFor(prevTab.current, tab);
-  const variants = pageVariants(direction, reduced);
-
-  const handleWs = () => {
+  useEffect(() => {
     const load = () => apiGet<FarmSummary>("/farm/summary").then(setSummary).catch(() => {});
     load();
     const iv = setInterval(load, 15000);
-    const proto = location.protocol === "https:" ? "wss" : "ws";
+    const proto = window.location.protocol === "https:" ? "wss" : "ws";
     let ws: WebSocket | null = null;
     try {
-      ws = new WebSocket(`${proto}://${location.host}/ws`);
+      ws = new WebSocket(`${proto}://${window.location.host}/ws`);
       ws.onmessage = (e) => {
         try {
           const evt = JSON.parse(e.data);
@@ -41,24 +60,28 @@ export default function App() {
       };
     } catch { /* REST fallback only */ }
     return () => { clearInterval(iv); ws?.close(); };
+  }, []);
+
+  const direction = directionFor(prevTab.current, tab);
+  const variants = pageVariants(direction, reduced);
+
+  const changeTab = (next: Tab) => {
+    prevTab.current = tab;
+    setRefreshKey((k) => k + 1);
+    return next;
   };
 
   return (
     <div className="app">
       <main className="app-main">
-        {/* Farm stays mounted to preserve the Three.js scene, camera and chat state;
-            hidden via opacity/pointer-events during other tabs instead of unmounting. */}
-        <motion.div
+        {/* Farm stays mounted to preserve the Three.js scene, camera and chat state. */}
+        <div
           className="farm-holder"
-          style={{
-            position: "absolute", inset: 0,
-            display: tab === "farm" ? "block" : "none",
-          }}
+          style={{ position: "absolute", inset: 0, display: tab === "farm" ? "block" : "none" }}
         >
-          <FarmTab summary={summary} refreshKey={refreshKey} onOpenInsights={() => changeTab("insights")} />
-        </motion.div>
+          <FarmTab summary={summary} refreshKey={refreshKey} onOpenInsights={() => window.history.pushState({}, "", "/insights")} />
+        </div>
 
-        {/* Vault and Insights mount with direction-aware transitions */}
         <AnimatePresence initial={false} mode="wait">
           {tab === "vault" && (
             <motion.div key="vault" className="page-holder" {...variants}>
@@ -72,7 +95,27 @@ export default function App() {
           )}
         </AnimatePresence>
       </main>
-      <FloatingNavigation tab={tab} onChange={changeTab} />
+      <FloatingNavigation
+        tab={tab}
+        onChange={(t) => { const n = changeTab(t); window.history.pushState({}, "", n === "farm" ? "/" : `/${n}`); }}
+      />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<PublicOnly><LoginPage /></PublicOnly>} />
+          <Route path="/farm" element={<RequireAuth><MainApp /></RequireAuth>} />
+          <Route path="/vault" element={<RequireAuth><MainApp /></RequireAuth>} />
+          <Route path="/insights" element={<RequireAuth><MainApp /></RequireAuth>} />
+          <Route path="/" element={<RequireAuth><MainApp /></RequireAuth>} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }

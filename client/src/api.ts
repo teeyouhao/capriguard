@@ -21,6 +21,8 @@ export interface Goat {
   owner_id: string;
   registration_time: string;
   active: boolean;
+  restriction?: string;
+  version?: number;
   last_scan_time: string | null;
   presence_status: PresenceStatus;
   health_status: HealthStatus;
@@ -85,6 +87,42 @@ export interface ProofOfLifeRecord {
   reader_id: string;
   previous_hash: string | null;
   record_hash: string;
+}
+
+export interface HealthStatusOverride {
+  overrideId: string;
+  goatId: string;
+  status: "healthy" | "sick" | "critical";
+  suspectedCondition: string;
+  reason: string;
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+  expiresAt?: string | null;
+  clearedAt?: string | null;
+}
+
+export interface PresenceVerification {
+  verificationId: string;
+  goatId: string;
+  verifiedPresent: boolean;
+  reason: string;
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AuditEntry {
+  audit_id: string;
+  username: string;
+  role: string;
+  action: string;
+  goat_id: string | null;
+  field: string | null;
+  previous_value: string | null;
+  new_value: string | null;
+  reason: string | null;
+  created_at: string;
 }
 
 export interface FarmSummary {

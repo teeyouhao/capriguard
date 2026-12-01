@@ -25,13 +25,14 @@ export function FarmEnvironment() {
     }));
   }, []);
 
+  // Trees: scattered outside the outer fence (±18 × ±12).
   const trees = useMemo(() => {
     const rnd = mulberry32(99);
-    return Array.from({ length: 10 }, (_, i) => {
+    return Array.from({ length: 12 }, (_, i) => {
       const side = i % 2 === 0 ? -1 : 1;
       return {
-        x: side * (11 + rnd() * 4),
-        z: -12 + rnd() * 20,
+        x: side * (20.5 + rnd() * 6),
+        z: -16 + rnd() * 32,
         s: 0.8 + rnd() * 0.7,
       };
     });
@@ -184,47 +185,48 @@ export function FarmEnvironment() {
         </mesh>
       </group>
 
-      {/* Fence: posts + two rails on all four sides. Paddock enlarged so the
-          30-goat grid (±8.5 × ±5.5) fits comfortably inside. */}
+      {/* Outer fence: posts on all four sides + continuous horizontal rails.
+          Paddock enlarged so the 30-goat grid (±8.5 × ±5.5) fits comfortably
+          inside. Corners get slightly taller corner posts. */}
       {useMemo(() => {
         const W = 36, D = 24;
         const elems: React.ReactNode[] = [];
-        const rails: Array<[number, number, number]> = [];
-        for (let i = 0; i <= 14; i++) {
-          const x = -W / 2 + (i * W) / 14;
-          rails.push([x, -D / 2, 0]);          // front
-          rails.push([x, D / 2, 0]);           // back
+        const RAIL_YS = [0.75, 0.4];
+        // Posts along front/back (X axis), then left/right (Z axis).
+        const postRows: Array<{ fixed: number; axis: "x" | "z"; count: number }> = [
+          { fixed: -D / 2, axis: "x", count: 15 },
+          { fixed: D / 2, axis: "x", count: 15 },
+          { fixed: -W / 2, axis: "z", count: 11 },
+          { fixed: W / 2, axis: "z", count: 11 },
+        ];
+        for (const row of postRows) {
+          for (let i = 0; i < row.count; i++) {
+            const t = row.count === 1 ? 0 : i / (row.count - 1);
+            const span = row.axis === "x" ? W : D;
+            const along = -span / 2 + t * span;
+            const px = row.axis === "x" ? along : row.fixed;
+            const pz = row.axis === "x" ? row.fixed : along;
+            elems.push(
+              <mesh key={`p${row.axis}${row.fixed}-${i}`} position={[px, 0.55, pz]} castShadow>
+                <boxGeometry args={[0.14, 1.1, 0.14]} />
+                <meshStandardMaterial color="#8a6a48" roughness={0.95} />
+              </mesh>
+            );
+          }
         }
-        for (let i = 1; i < 9; i++) {
-          const z = -D / 2 + (i * D) / 9;
-          rails.push([-W / 2, z, Math.PI / 2]);
-          rails.push([W / 2, z, Math.PI / 2]);
-        }
-        for (const [px, pz, rot] of rails) {
+        // Continuous rails: full-length boxes, no gaps.
+        for (const y of RAIL_YS) {
           elems.push(
-            <mesh key={`p${px}-${pz}`} position={[px, 0.55, pz]} castShadow>
-              <boxGeometry args={[0.14, 1.1, 0.14]} />
-              <meshStandardMaterial color="#8a6a48" roughness={0.95} />
-            </mesh>
-          );
-          elems.push(
-            <mesh key={`r1${px}-${pz}`} position={[px, 0.75, pz]} rotation={[0, rot, 0]}>
-              <boxGeometry args={[0.05, 0.08, 1.6]} />
-              <meshStandardMaterial color="#a08050" />
-            </mesh>
+            <group key={`rails${y}`}>
+              <mesh position={[0, y, -D / 2]}><boxGeometry args={[W, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
+              <mesh position={[0, y, D / 2]}><boxGeometry args={[W, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
+              <mesh position={[-W / 2, y, 0]}><boxGeometry args={[0.06, 0.09, D]} /><meshStandardMaterial color="#a08050" /></mesh>
+              <mesh position={[W / 2, y, 0]}><boxGeometry args={[0.06, 0.09, D]} /><meshStandardMaterial color="#a08050" /></mesh>
+            </group>
           );
         }
         return elems;
       }, [])}
-      {/* Horizontal rails along all four sides */}
-      <mesh position={[0, 0.75, -12]}><boxGeometry args={[36, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
-      <mesh position={[0, 0.4, -12]}><boxGeometry args={[36, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
-      <mesh position={[0, 0.75, 12]}><boxGeometry args={[36, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
-      <mesh position={[0, 0.4, 12]}><boxGeometry args={[36, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
-      <mesh position={[-18, 0.75, 0]}><boxGeometry args={[0.06, 0.09, 24]} /><meshStandardMaterial color="#a08050" /></mesh>
-      <mesh position={[-18, 0.4, 0]}><boxGeometry args={[0.06, 0.09, 24]} /><meshStandardMaterial color="#a08050" /></mesh>
-      <mesh position={[18, 0.75, 0]}><boxGeometry args={[0.06, 0.09, 24]} /><meshStandardMaterial color="#a08050" /></mesh>
-      <mesh position={[18, 0.4, 0]}><boxGeometry args={[0.06, 0.09, 24]} /><meshStandardMaterial color="#a08050" /></mesh>
 
       {/* Grass tufts */}
       {grass.map((g, i) => (

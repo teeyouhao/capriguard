@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { apiGet, type Alert, type ActionItem, type Goat, type ProofOfLifeRecord, type ScanEvent } from "../api";
-import { GoatPanel, statusColor, Badge, timeSince } from "../components/ui";
+import { statusColor, Badge, timeSince } from "../components/ui";
+import { GoatProfile as GoatProfileDrawer } from "../components/GoatProfileDrawer";
 import { RevealOnce } from "../motion/components";
 import { motionTokens, prefersReducedMotion } from "../motion/tokens";
 
 interface History {
-  goat: Goat;
+  goat: Goat & { version: number };
+  effectiveHealthStatus?: string;
+  effectiveSuspectedCondition?: string;
+  activeHealthOverride?: import("../api").HealthStatusOverride | null;
+  healthOverrides?: import("../api").HealthStatusOverride[];
+  presenceVerifications?: import("../api").PresenceVerification[];
+  audit?: import("../api").AuditEntry[];
   scans: ScanEvent[];
   proof_of_life: ProofOfLifeRecord[];
   alerts: Alert[];
@@ -14,6 +21,7 @@ interface History {
 }
 
 export default function VaultTab({ refreshKey }: { refreshKey: number }) {
+  const [refreshLocal, setRefreshLocal] = useState(0);
   const [goats, setGoats] = useState<Goat[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [q, setQ] = useState("");
@@ -124,7 +132,7 @@ export default function VaultTab({ refreshKey }: { refreshKey: number }) {
         ))}
       </div>
 
-      {selected && <GoatProfile goatId={selected} onClose={() => setSelected(null)} />}
+      {selected && <GoatProfileDrawer goatId={selected} onClose={() => setSelected(null)} onEdited={() => setRefreshLocal((k) => k + 1)} />}
     </div>
   );
 }

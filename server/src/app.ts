@@ -7,6 +7,10 @@ import { MiaEngine } from "./mia.js";
 import { ScanOrchestrator } from "./orchestrator.js";
 import { MockScanSource } from "./providers.js";
 import type { SupervisorProvider, ScanSource } from "./types.js";
+import {
+  AuthService, canEditGoat, canOverrideHealth, canAcknowledgeAlerts,
+  canCompleteActions, canVerifyPresence, canView, type SessionUser, type UserRole,
+} from "./auth.js";
 import { z } from "zod";
 
 export interface AppDeps {
@@ -18,23 +22,117 @@ export interface AppDeps {
   supervisor: SupervisorProvider;
   scanSource: ScanSource;
   lowConfidenceThreshold: number;
+  auth: AuthService;
 }
 
 export function createApp(deps: AppDeps) {
   const app = express();
-  app.use(cors());
+  app.use(cors({ origin: true, credentials: true }));
   app.use(express.json());
 
-  const { db, clock, bus, mia, orchestrator, supervisor, scanSource } = deps;
+  const { db, clock, bus, mia, orchestrator, supervisor, scanSource, auth } = deps;
 
   const ok = (res: express.Response, data: unknown) => res.json(data);
   const notFound = (res: express.Response, what: string) =>
     res.status(404).json({ error: `${what} not found` });
   const badRequest = (res: express.Response, err: unknown) =>
     res.status(400).json({ error: err instanceof z.ZodError ? err.issues : err instanceof Error ? err.message : String(err) });
+  const unauthorized = (res: express.Response) =>
+    res.status(401).json({ error: "Authentication required" });
+  const forbidden = (res: express.Response) =>
+    res.status(403).json({ error: "Insufficient permissions" });
+
+  // ---- auth middleware ----
+  const SESSION_COOKIE = "capriguard_session";
+
+  function currentUser(req: express.Request): SessionUser | null {
+    const header = req.headers.authorization;
+    const cookieToken = (req.headers.cookie ?? "")
+      .split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith(`${SESSION_COOKIE}=`))
+      ?.slice(SESSION_COOKIE.length + 1);
+    // Tests may use a bearer token; browsers use the Http-only cookie.
+    const token = header?.startsWith("Bearer ") ? header.slice(7) : cookieToken;
+    return auth.getSession(token);
+  }
+
+  function requireAuth(req: express.Request, res: express.Response): SessionUser | null {
+    const user = currentUser(req);
+    if (!user || !canView(user.role)) {
+      unauthorized(res);
+      return null;
+    }
+    return user;
+  }
+
+  function requireRole(req: express.Request, res: express.Response, check: (r: UserRole) => boolean): SessionUser | null {
+    const user = requireAuth(req, res);
+    if (!user) return null;
+    if (!check(user.role)) {
+      forbidden(res);
+      return null;
+    }
+    return user;
+  }
+
+  function setSessionCookie(res: express.Response, token: string, maxAgeMs: number) {
+    const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+    res.setHeader(
+      "Set-Cookie",
+      `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax${secure}; Path=/; Max-Age=${Math.floor(maxAgeMs / 1000)}`
+    );
+  }
+
+  // ---- auth endpoints ----
+  const loginSchema = z.object({
+    username: z.string().min(1).max(100),
+    password: z.string().min(1).max(200),
+  });
+
+  app.post("/api/auth/login", (req, res) => {
+    const ip = req.ip ?? "unknown";
+    if (auth.isRateLimited(ip)) {
+      return res.status(429).json({ error: "Too many login attempts. Try again later." });
+    }
+    try {
+      const { username, password } = loginSchema.parse(req.body);
+      const user = auth.verifyCredentials(username, password);
+      if (!user) {
+        // Generic message: never reveal whether the account exists.
+        return res.status(401).json({ error: "Invalid username or password" });
+      }
+      auth.clearRateLimit(ip);
+      const { token, maxAgeMs } = auth.createSession(user);
+      setSessionCookie(res, token, maxAgeMs);
+      ok(res, { user: { username: user.username, role: user.role } });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  app.post("/api/auth/logout", (req, res) => {
+    const header = req.headers.authorization;
+    const cookieToken = (req.headers.cookie ?? "")
+      .split(";")
+      .map((c) => c.trim())
+      .find((c) => c.startsWith(`${SESSION_COOKIE}=`))
+      ?.slice(SESSION_COOKIE.length + 1);
+    const token = header?.startsWith("Bearer ") ? header.slice(7) : cookieToken;
+    auth.destroySession(token);
+    res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+    ok(res, { loggedOut: true });
+  });
+
+  app.get("/api/auth/session", (req, res) => {
+    const user = currentUser(req);
+    if (!user) return res.status(401).json({ error: "No active session" });
+    ok(res, { user: { username: user.username, role: user.role } });
+  });
 
   // --- Goats ---
   app.get("/api/goats", (req, res) => {
+    if (!requireAuth(req, res)) return;
     let goats = db.listGoats();
     const { presence, health, condition, sort, q } = req.query as Record<string, string | undefined>;
     if (presence) goats = goats.filter((g) => g.presence_status === presence);
@@ -50,6 +148,7 @@ export function createApp(deps: AppDeps) {
   });
 
   app.get("/api/goats/:id", (req, res) => {
+    if (!requireAuth(req, res)) return;
     const goat = db.getGoat(req.params.id);
     if (!goat) return notFound(res, "Goat");
     const latest = db.getLatestScan(goat.goat_id);
@@ -57,14 +156,23 @@ export function createApp(deps: AppDeps) {
   });
 
   app.get("/api/goats/:id/history", (req, res) => {
+    if (!requireAuth(req, res)) return;
     const goat = db.getGoat(req.params.id);
     if (!goat) return notFound(res, "Goat");
     const limit = Math.min(parseInt(String(req.query.limit ?? "50"), 10) || 50, 200);
     const offset = parseInt(String(req.query.offset ?? "0"), 10) || 0;
     const scans = db.listScansForGoat(goat.goat_id, limit, offset);
     const total = db.countScansForGoat(goat.goat_id);
+    const override = db.getActiveHealthOverride(goat.goat_id, clock.now().toISOString());
     ok(res, {
       goat,
+      // Effective status = active manual override ?? model status (never overwrites history).
+      effectiveHealthStatus: override ? override.status : goat.health_status,
+      effectiveSuspectedCondition: override ? override.suspectedCondition : goat.suspected_condition,
+      activeHealthOverride: override,
+      healthOverrides: db.listHealthOverridesForGoat(goat.goat_id),
+      presenceVerifications: db.listPresenceVerificationsForGoat(goat.goat_id),
+      audit: db.listAuditForGoat(goat.goat_id),
       scans,
       predictions: db.listPredictionsForGoat(goat.goat_id, limit),
       proof_of_life: db.listProofOfLife(goat.goat_id, limit, offset),
@@ -72,6 +180,196 @@ export function createApp(deps: AppDeps) {
       actions: db.listActions().filter((a) => a.goat_id === goat.goat_id),
       pagination: { limit, offset, total },
     });
+  });
+
+  // --- Goat editing (owner only) ---
+  const goatEditSchema = z.object({
+    version: z.number().int().positive(),
+    name: z.string().min(1).max(100).optional(),
+    breed: z.string().min(1).max(100).optional(),
+    sex: z.string().min(1).max(20).optional(),
+    age_months: z.number().int().min(0).max(600).optional(),
+    tag_id: z.string().min(1).max(50).optional(),
+    active: z.boolean().optional(),
+    // lifecycle status; sold/transferred goats are excluded from MIA by the engine
+    lifecycle: z.enum(["active", "isolated", "under_treatment", "transferred", "sold"]).optional(),
+    reason: z.string().min(3).max(500),
+  });
+
+  const LIFECYCLE_TO_RESTRICTION: Record<string, string> = {
+    active: "active", isolated: "isolated", under_treatment: "under_treatment",
+    transferred: "transferred", sold: "sold",
+  };
+
+  app.patch("/api/goats/:id", (req, res) => {
+    const user = requireRole(req, res, canEditGoat);
+    if (!user) return;
+    const existing = db.getGoat(req.params.id);
+    if (!existing) return notFound(res, "Goat");
+    try {
+      const body = goatEditSchema.parse(req.body);
+      const fields: Record<string, string | number | boolean> = {};
+      const auditFields: Array<{ field: string; from: string; to: string }> = [];
+      if (body.name !== undefined && body.name !== existing.name) {
+        auditFields.push({ field: "name", from: existing.name, to: body.name });
+        fields.name = body.name;
+      }
+      if (body.breed !== undefined && body.breed !== existing.breed) {
+        auditFields.push({ field: "breed", from: existing.breed, to: body.breed });
+        fields.breed = body.breed;
+      }
+      if (body.sex !== undefined && body.sex !== existing.sex) {
+        auditFields.push({ field: "sex", from: existing.sex, to: body.sex });
+        fields.sex = body.sex;
+      }
+      if (body.age_months !== undefined && body.age_months !== existing.age_months) {
+        auditFields.push({ field: "age_months", from: String(existing.age_months), to: String(body.age_months) });
+        fields.age_months = body.age_months;
+      }
+      if (body.tag_id !== undefined && body.tag_id !== existing.tag_id) {
+        auditFields.push({ field: "tag_id", from: existing.tag_id, to: body.tag_id });
+        fields.tag_id = body.tag_id;
+      }
+      if (body.active !== undefined && body.active !== existing.active) {
+        auditFields.push({ field: "active", from: String(existing.active), to: String(body.active) });
+        fields.active = body.active;
+      }
+      if (body.lifecycle !== undefined && LIFECYCLE_TO_RESTRICTION[body.lifecycle] !== existing.restriction) {
+        const newLifecycle: string = body.lifecycle;
+        auditFields.push({ field: "lifecycle", from: existing.restriction ?? "active", to: newLifecycle });
+        fields.restriction = LIFECYCLE_TO_RESTRICTION[body.lifecycle]!;
+        // Lifecycle drives the active flag for MIA monitoring.
+        fields.active = body.lifecycle === "active" || body.lifecycle === "isolated" || body.lifecycle === "under_treatment";
+      }
+      if (auditFields.length === 0) {
+        return res.status(400).json({ error: "No changes supplied" });
+      }
+      const result = db.updateGoatParams(existing.goat_id, body.version, fields as never);
+      if (!result.ok) {
+        if (result.conflict) return res.status(409).json({ error: "This goat was modified by someone else. Reload and retry." });
+        if (result.duplicateTag) return res.status(409).json({ error: "RFID tag is already assigned to another goat" });
+        return notFound(res, "Goat");
+      }
+      for (const ch of auditFields) {
+        db.appendAudit({
+          username: user.username, role: user.role, action: "goat_edited",
+          goatId: existing.goat_id, field: ch.field, previousValue: ch.from, newValue: ch.to, reason: body.reason,
+        });
+      }
+      if (auditFields.some((c) => c.field === "tag_id")) {
+        db.appendAudit({
+          username: user.username, role: user.role, action: "rfid_reassigned",
+          goatId: existing.goat_id, field: "tag_id", reason: body.reason,
+        });
+      }
+      bus.publish("goat_status", { goat_id: existing.goat_id, reason: "edited" }, clock.now().toISOString());
+      ok(res, db.getGoat(existing.goat_id));
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  // --- Health status override (owner only) ---
+  const overrideSchema = z.object({
+    status: z.enum(["healthy", "sick", "critical"]),
+    suspectedCondition: z.enum(["none", "anemia", "orf", "pneumonia_risk", "unknown"]),
+    reason: z.string().min(3).max(500),
+    notes: z.string().max(1000).optional(),
+    expiresAt: z.string().datetime({ offset: true }).optional(),
+  });
+
+  app.post("/api/goats/:id/health-overrides", (req, res) => {
+    const user = requireRole(req, res, canOverrideHealth);
+    if (!user) return;
+    const goat = db.getGoat(req.params.id);
+    if (!goat) return notFound(res, "Goat");
+    try {
+      const body = overrideSchema.parse(req.body);
+      const overrideId = `OVR-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      db.insertHealthOverride({
+        overrideId,
+        goatId: goat.goat_id,
+        status: body.status,
+        suspectedCondition: body.suspectedCondition,
+        reason: body.reason,
+        notes: body.notes,
+        createdBy: user.username,
+        createdAt: clock.now().toISOString(),
+        expiresAt: body.expiresAt ?? null,
+      });
+      db.appendAudit({
+        username: user.username, role: user.role, action: "health_override_created",
+        goatId: goat.goat_id, field: "effective_health_status",
+        previousValue: goat.health_status, newValue: body.status, reason: body.reason,
+      });
+      bus.publish("goat_status", { goat_id: goat.goat_id, reason: "health_override" }, clock.now().toISOString());
+      ok(res, db.getActiveHealthOverride(goat.goat_id, clock.now().toISOString()));
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  app.post("/api/goats/:id/health-overrides/:overrideId/clear", (req, res) => {
+    const user = requireRole(req, res, canOverrideHealth);
+    if (!user) return;
+    const goat = db.getGoat(req.params.id);
+    if (!goat) return notFound(res, "Goat");
+    const cleared = db.clearHealthOverride(req.params.overrideId, clock.now().toISOString());
+    if (!cleared) return notFound(res, "Override");
+    db.appendAudit({
+      username: user.username, role: user.role, action: "health_override_cleared",
+      goatId: goat.goat_id, field: "effective_health_status", newValue: goat.health_status,
+      reason: "Override cleared; model status restored",
+    });
+    bus.publish("goat_status", { goat_id: goat.goat_id, reason: "health_override_cleared" }, clock.now().toISOString());
+    ok(res, { cleared: true, modelStatus: goat.health_status });
+  });
+
+  // --- Manual presence verification (owner/supervisor) ---
+  const presenceSchema = z.object({
+    reason: z.string().min(3).max(500),
+    notes: z.string().max(1000).optional(),
+  });
+
+  app.post("/api/goats/:id/presence-verifications", (req, res) => {
+    const user = requireRole(req, res, canVerifyPresence);
+    if (!user) return;
+    const goat = db.getGoat(req.params.id);
+    if (!goat) return notFound(res, "Goat");
+    try {
+      const body = presenceSchema.parse(req.body);
+      const verificationId = `VER-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      db.insertPresenceVerification({
+        verificationId, goatId: goat.goat_id, reason: body.reason,
+        notes: body.notes, createdBy: user.username, createdAt: clock.now().toISOString(),
+      });
+      // A manual verification restores presence WITHOUT touching Last Scan or
+      // sensor history; MIA alerts resolve per project rules (goat confirmed present).
+      db.updateGoatStatus(goat.goat_id, { presence_status: "present" });
+      for (const type of ["MIA", "overdue"]) {
+        const active = db.findActiveAlert(goat.goat_id, type);
+        if (active) {
+          db.resolveAlert(active.alert_id, clock.now().toISOString());
+          bus.publish("alert_resolved", { alert_id: active.alert_id, goat_id: goat.goat_id, reason: "manual presence verification" }, clock.now().toISOString());
+        }
+      }
+      db.appendAudit({
+        username: user.username, role: user.role, action: "manual_presence_verified",
+        goatId: goat.goat_id, field: "presence_status", newValue: "present", reason: body.reason,
+      });
+      bus.publish("goat_status", { goat_id: goat.goat_id, presence_status: "present", manual: true }, clock.now().toISOString());
+      ok(res, { verificationId, verifiedPresent: true, createdAt: clock.now().toISOString(), createdBy: user.username });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  app.get("/api/goats/:id/audit", (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    const goat = db.getGoat(req.params.id);
+    if (!goat) return notFound(res, "Goat");
+    ok(res, { audit: db.listAuditForGoat(goat.goat_id) });
   });
 
   // --- Scans ---
@@ -122,27 +420,35 @@ export function createApp(deps: AppDeps) {
   });
 
   // --- Alerts ---
-  app.get("/api/alerts", (_req, res) => {
+  app.get("/api/alerts", (req, res) => {
+    if (!requireAuth(req, res)) return;
     ok(res, { alerts: db.listAlerts() });
   });
 
   app.post("/api/alerts/:id/acknowledge", (req, res) => {
+    const user = requireRole(req, res, canAcknowledgeAlerts);
+    if (!user) return;
     const alert = db.getAlert(req.params.id);
     if (!alert) return notFound(res, "Alert");
     db.setAlertAcknowledged(alert.alert_id, true);
+    db.appendAudit({ username: user.username, role: user.role, action: "alert_acknowledged", goatId: alert.goat_id });
     ok(res, db.getAlert(alert.alert_id));
   });
 
   app.post("/api/alerts/:id/resolve", (req, res) => {
+    const user = requireRole(req, res, canAcknowledgeAlerts);
+    if (!user) return;
     const alert = db.getAlert(req.params.id);
     if (!alert) return notFound(res, "Alert");
     db.resolveAlert(alert.alert_id, clock.now().toISOString());
+    db.appendAudit({ username: user.username, role: user.role, action: "alert_resolved", goatId: alert.goat_id });
     bus.publish("alert_resolved", { alert_id: alert.alert_id }, clock.now().toISOString());
     ok(res, db.getAlert(alert.alert_id));
   });
 
   // --- Actions ---
-  app.get("/api/actions", (_req, res) => {
+  app.get("/api/actions", (req, res) => {
+    if (!requireAuth(req, res)) return;
     ok(res, { actions: db.listActions() });
   });
 
@@ -153,11 +459,14 @@ export function createApp(deps: AppDeps) {
   });
 
   app.patch("/api/actions/:id", (req, res) => {
+    const user = requireRole(req, res, canCompleteActions);
+    if (!user) return;
     const action = db.getAction(req.params.id);
     if (!action) return notFound(res, "Action");
     try {
       const fields = actionUpdateSchema.parse(req.body);
       db.updateAction(action.action_id, fields);
+      db.appendAudit({ username: user.username, role: user.role, action: "action_updated", goatId: action.goat_id });
       bus.publish("action", db.getAction(action.action_id), clock.now().toISOString());
       ok(res, db.getAction(action.action_id));
     } catch (err) {
@@ -168,17 +477,21 @@ export function createApp(deps: AppDeps) {
   const completeSchema = z.object({ notes: z.string().optional() });
 
   app.post("/api/actions/:id/complete", (req, res) => {
+    const user = requireRole(req, res, canCompleteActions);
+    if (!user) return;
     const action = db.getAction(req.params.id);
     if (!action) return notFound(res, "Action");
     const notes = completeSchema.safeParse(req.body);
     if (!notes.success) return badRequest(res, notes.error);
     db.completeAction(action.action_id, clock.now().toISOString(), notes.data.notes);
+    db.appendAudit({ username: user.username, role: user.role, action: "action_completed", goatId: action.goat_id });
     bus.publish("action", db.getAction(action.action_id), clock.now().toISOString());
     ok(res, db.getAction(action.action_id));
   });
 
   // --- Farm summary + MIA evaluation ---
-  app.get("/api/farm/summary", (_req, res) => {
+  app.get("/api/farm/summary", (req, res) => {
+    if (!requireAuth(req, res)) return;
     ok(res, db.farmSummary(clock.now().toISOString()));
   });
 
@@ -191,6 +504,7 @@ export function createApp(deps: AppDeps) {
   const chatSchema = z.object({ question: z.string().min(1).max(1000) });
 
   app.post("/api/supervisor/chat", async (req, res) => {
+    if (!requireAuth(req, res)) return;
     try {
       const { question } = chatSchema.parse(req.body);
       // Latest screening confidence per goat (top score of newest prediction).

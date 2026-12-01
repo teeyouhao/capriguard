@@ -317,7 +317,7 @@ button.act:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px;
 
 .confbar { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 3px 0; }
 .confbar .track { flex: 1; height: 7px; background: var(--surface-elevated); border-radius: 4px; overflow: hidden; }
-.confbar .fill { height: 100%; background: var(--brand); }
+.confbar .fill { display: block; height: 100%; background: var(--brand); border-radius: 4px; }
 
 .note {
   font-size: 12px;
@@ -596,4 +596,60 @@ h1.page-title { font-size: 22px; margin: 2px 0 14px; font-weight: 700; }
   border-radius: 999px;
   margin-right: 7px;
   vertical-align: 0.5px;
+}
+
+/* Login page */
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(160deg, #dfe9f5 0%, var(--background) 60%);
+  padding: 20px;
+}
+.login-card {
+  width: min(400px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 32px 28px;
+  box-shadow: 0 16px 48px rgba(28, 39, 51, 0.12);
+  text-align: center;
+}
+.login-logo { font-size: 42px; }
+.login-card h1 { margin: 8px 0 4px; font-size: 26px; }
+.login-sub { color: var(--text-secondary); font-size: 13px; margin: 0 0 18px; }
+.login-error {
+  background: rgba(229, 69, 69, 0.1);
+  color: var(--critical);
+  border: 1px solid rgba(229, 69, 69, 0.3);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  margin: 0 0 14px;
+}
+.login-label {
+  display: block;
+  text-align: left;
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 14px;
+}
+.login-label input {
+  width: 100%;
+  margin-top: 5px;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+.login-pw { display: flex; gap: 6px; margin-top: 5px; }
+.login-pw input { flex: 1; margin-top: 0; }
+.login-pw .icon-btn { height: 42px; width: 42px; }
+.login-submit { width: 100%; padding: 11px; font-size: 15px; margin-top: 6px; }
+
+/* Sign out button (top-right when authed) */
+.logout-btn {
+  position: fixed;
+  top: 12px;
+  right: 14px;
+  z-index: 300;
 }

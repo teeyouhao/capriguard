@@ -52,24 +52,25 @@ function FenceSegment({ from, to, height = 0.92 }: { from: [number, number]; to:
   );
 }
 
-/** Gate opening on one side of the pen: gap in the fence + two short gate wings. */
+/** Gate opening on one side of the pen: two hinge posts framing the gap,
+ *  with a coloured lintel bar overhead. Straight geometry only — angled
+ *  plank wings read as broken fence in the top-down god view. */
 function PenGate({ zone, position, rotation }: { zone: FarmZoneDefinition; position: [number, number]; rotation: number }) {
   const color = zone.color;
   return (
     <group position={[position[0], 0, position[1]]} rotation={[0, rotation, 0]}>
-      {/* Gate wings angled open toward the path */}
+      {/* Hinge posts at the gap edges */}
       {[-1, 1].map((sign) => (
-        <group key={sign} position={[sign * 0.55, 0, 0]} rotation={[0, sign * 0.9, 0]}>
-          <mesh position={[sign * 0.4, 0.5, 0]} castShadow>
-            <boxGeometry args={[0.75, 0.8, 0.06]} />
-            <meshStandardMaterial color="#9c7b52" roughness={0.9} />
-          </mesh>
-          <mesh position={[sign * 0.4, 0.5, 0.04]}>
-            <boxGeometry args={[0.6, 0.07, 0.03]} />
-            <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.35} />
-          </mesh>
-        </group>
+        <mesh key={sign} position={[sign * 0.85, 0.55, 0]} castShadow>
+          <boxGeometry args={[0.12, 1.1, 0.12]} />
+          <meshStandardMaterial color="#8a6a48" roughness={0.95} />
+        </mesh>
       ))}
+      {/* Coloured lintel over the gap marks the gate without diagonal planks */}
+      <mesh position={[0, 1.02, 0]}>
+        <boxGeometry args={[1.6, 0.09, 0.09]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} roughness={0.8} />
+      </mesh>
     </group>
   );
 }

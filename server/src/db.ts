@@ -19,6 +19,11 @@ export class Db {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     this.db = new DatabaseSync(dbPath);
     this.migrate();
+    // Idempotent column additions (SQLite has no IF NOT EXISTS for columns).
+    const cols = this.db.prepare("PRAGMA table_info(goats)").all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === "version")) {
+      this.db.exec("ALTER TABLE goats ADD COLUMN version INTEGER NOT NULL DEFAULT 1");
+    }
   }
 
   private migrate() {
@@ -38,6 +43,45 @@ export class Db {
         presence_status TEXT NOT NULL,
         health_status TEXT NOT NULL,
         suspected_condition TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS audit_log (
+        audit_id TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        role TEXT NOT NULL,
+        action TEXT NOT NULL,
+        goat_id TEXT,
+        field TEXT,
+        previous_value TEXT,
+        new_value TEXT,
+        reason TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS health_overrides (
+        override_id TEXT PRIMARY KEY,
+        goat_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        suspected_condition TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        notes TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT,
+        cleared_at TEXT
+      );
+      CREATE TABLE IF NOT EXISTS presence_verifications (
+        verification_id TEXT PRIMARY KEY,
+        goat_id TEXT NOT NULL,
+        verified_present INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        notes TEXT,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS scan_events (
         scan_id TEXT PRIMARY KEY,
@@ -484,12 +528,127 @@ export class Db {
     };
   }
 
+  // ---- users ----
+  insertUser(u: { username: string; passwordHash: string; role: string }) {
+    this.db.prepare("INSERT INTO users (username, password_hash, role) VALUES (?,?,?)").run(u.username, u.passwordHash, u.role);
+  }
+
+  findUserByUsername(username: string): { id: number; username: string; passwordHash: string; role: string } | undefined {
+    const r = this.db.prepare("SELECT * FROM users WHERE username = ?").get(username) as any;
+    return r ? { id: r.id, username: r.username, passwordHash: r.password_hash, role: r.role } : undefined;
+  }
+
+  // ---- audit log (append-only) ----
+  appendAudit(a: { username: string; role: string; action: string; goatId?: string | null; field?: string | null; previousValue?: string | null; newValue?: string | null; reason?: string | null }) {
+    const id = `AUD-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    this.db.prepare(
+      "INSERT INTO audit_log (audit_id, username, role, action, goat_id, field, previous_value, new_value, reason, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)"
+    ).run(id, a.username, a.role, a.action, a.goatId ?? null, a.field ?? null, a.previousValue ?? null, a.newValue ?? null, a.reason ?? null, new Date().toISOString());
+  }
+
+  listAuditForGoat(goatId: string, limit = 50): any[] {
+    const rows = this.db
+      .prepare("SELECT * FROM audit_log WHERE goat_id = ? ORDER BY created_at DESC LIMIT ?")
+      .all(goatId, limit) as any[];
+    return rows.map((r) => ({
+      audit_id: r.audit_id,
+      username: r.username,
+      role: r.role,
+      action: r.action,
+      goat_id: r.goat_id,
+      field: r.field,
+      previous_value: r.previous_value,
+      new_value: r.new_value,
+      reason: r.reason,
+      created_at: r.created_at,
+    }));
+  }
+
+  // ---- health overrides ----
+  insertHealthOverride(o: { overrideId: string; goatId: string; status: string; suspectedCondition: string; reason: string; notes?: string; createdBy: string; createdAt: string; expiresAt?: string | null }) {
+    this.db.prepare(
+      "INSERT INTO health_overrides (override_id, goat_id, status, suspected_condition, reason, notes, created_by, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?)"
+    ).run(o.overrideId, o.goatId, o.status, o.suspectedCondition, o.reason, o.notes ?? null, o.createdBy, o.createdAt, o.expiresAt ?? null);
+  }
+
+  getActiveHealthOverride(goatId: string, nowIso: string): any | null {
+    const r = this.db.prepare(
+      "SELECT * FROM health_overrides WHERE goat_id = ? AND cleared_at IS NULL AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC LIMIT 1"
+    ).get(goatId, nowIso) as any;
+    return r ? {
+      overrideId: r.override_id,
+      goatId: r.goat_id,
+      status: r.status,
+      suspectedCondition: r.suspected_condition,
+      reason: r.reason,
+      notes: r.notes,
+      createdBy: r.created_by,
+      createdAt: r.created_at,
+      expiresAt: r.expires_at,
+      clearedAt: r.cleared_at,
+    } : null;
+  }
+
+  clearHealthOverride(overrideId: string, clearedAtIso: string): boolean {
+    const res = this.db.prepare("UPDATE health_overrides SET cleared_at = ? WHERE override_id = ? AND cleared_at IS NULL").run(clearedAtIso, overrideId);
+    return res.changes > 0;
+  }
+
+  listHealthOverridesForGoat(goatId: string, limit = 20): any[] {
+    const rows = this.db.prepare("SELECT * FROM health_overrides WHERE goat_id = ? ORDER BY created_at DESC LIMIT ?").all(goatId, limit) as any[];
+    return rows.map((r) => ({
+      overrideId: r.override_id, goatId: r.goat_id, status: r.status,
+      suspectedCondition: r.suspected_condition, reason: r.reason, notes: r.notes,
+      createdBy: r.created_by, createdAt: r.created_at, expiresAt: r.expires_at, clearedAt: r.cleared_at,
+    }));
+  }
+
+  // ---- manual presence verifications ----
+  insertPresenceVerification(v: { verificationId: string; goatId: string; reason: string; notes?: string; createdBy: string; createdAt: string }) {
+    this.db.prepare(
+      "INSERT INTO presence_verifications (verification_id, goat_id, verified_present, reason, notes, created_by, created_at) VALUES (?,?,1,?,?,?,?)"
+    ).run(v.verificationId, v.goatId, v.reason, v.notes ?? null, v.createdBy, v.createdAt);
+  }
+
+  listPresenceVerificationsForGoat(goatId: string, limit = 20): any[] {
+    const rows = this.db.prepare("SELECT * FROM presence_verifications WHERE goat_id = ? ORDER BY created_at DESC LIMIT ?").all(goatId, limit) as any[];
+    return rows.map((r) => ({
+      verificationId: r.verification_id, goatId: r.goat_id, verifiedPresent: !!r.verified_present,
+      reason: r.reason, notes: r.notes, createdBy: r.created_by, createdAt: r.created_at,
+    }));
+  }
+
+  // ---- optimistic-concurrency goat edit ----
+  updateGoatParams(goatId: string, expectedVersion: number, fields: { name?: string; breed?: string; sex?: string; age_months?: number; tag_id?: string; active?: boolean; restriction?: string }): { ok: boolean; conflict?: boolean; notFound?: boolean; duplicateTag?: boolean } {
+    const row = this.db.prepare("SELECT version FROM goats WHERE goat_id = ?").get(goatId) as { version: number } | undefined;
+    if (!row) return { ok: false, notFound: true };
+    if (row.version !== expectedVersion) return { ok: false, conflict: true };
+    const sets: string[] = ["version = version + 1"];
+    const vals: (string | number)[] = [];
+    const map: Record<string, string> = {
+      name: "name", breed: "breed", sex: "sex", age_months: "age_months",
+      tag_id: "tag_id", active: "active", restriction: "restriction",
+    };
+    for (const [k, col] of Object.entries(map)) {
+      if ((fields as any)[k] !== undefined) {
+        sets.push(`${col} = ?`);
+        vals.push(k === "active" ? ((fields as any)[k] ? 1 : 0) : (fields as any)[k]);
+      }
+    }
+    try {
+      const res = this.db.prepare(`UPDATE goats SET ${sets.join(", ")} WHERE goat_id = ? AND version = ?`).run(...vals, goatId, expectedVersion);
+      return res.changes > 0 ? { ok: true } : { ok: false, conflict: true };
+    } catch {
+      return { ok: false, duplicateTag: true };
+    }
+  }
+
   close() {
     this.db.close();
   }
 }
 
-function rowToGoat(r: any): Goat {
+function rowToGoat(r: any): Goat & { version: number } {
   return {
     goat_id: r.goat_id,
     tag_id: r.tag_id,
@@ -505,6 +664,7 @@ function rowToGoat(r: any): Goat {
     presence_status: r.presence_status,
     health_status: r.health_status,
     suspected_condition: r.suspected_condition,
+    version: r.version ?? 1,
   };
 }
 

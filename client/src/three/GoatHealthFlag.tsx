@@ -1,0 +1,105 @@
+import { useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
+import * as THREE from "three";
+import { Text } from "@react-three/drei";
+
+export type FlagStatus = "sick" | "critical";
+
+/**
+ * Billboard health flag above sick (amber) or critical (red) goats.
+ * Shared geometry/materials per status; slow restrained pulse for critical.
+ * Clicking selects the goat.
+ */
+export function GoatHealthFlag({ goatId, status, condition, confidence, position, highlighted, onClick }: {
+  goatId: string;
+  status: FlagStatus;
+  condition: string;
+  confidence: number | null;
+  position: [number, number, number];
+  highlighted?: boolean;
+  onClick: () => void;
+}) {
+  const group = useRef<THREE.Group>(null);
+  const critical = status === "critical";
+  const color = critical ? "#ff5d5d" : "#f5b84b";
+  const label = critical
+    ? `Critical · ${conditionLabel(condition)}${confidence != null ? ` · ${Math.round(confidence * 100)}%` : ""}`
+    : `${conditionLabel(condition)}${confidence != null ? ` · ${Math.round(confidence * 100)}%` : ""}`;
+
+  useFrame(({ camera, clock }) => {
+    const g = group.current;
+    if (!g) return;
+    // Billboard: face camera (yaw only keeps text upright).
+    const dx = camera.position.x - g.position.x;
+    const dz = camera.position.z - g.position.z;
+    g.rotation.y = Math.atan2(dx, dz);
+    // Restrained slow pulse for critical; subtle lift for highlighted.
+    const pulse = critical ? 1 + Math.sin(clock.elapsedTime * 1.6) * 0.05 : 1;
+    const base = highlighted ? 1.18 : 1;
+    g.scale.setScalar(base * pulse);
+  });
+
+  return (
+    <group ref={group} position={position} onClick={(e) => { e.stopPropagation(); onClick(); }}>
+      {/* Pin stem */}
+      <mesh position={[0, -0.22, 0]}>
+        <cylinderGeometry args={[0.012, 0.012, 0.4, 6]} />
+        <meshBasicMaterial color={color} transparent opacity={0.7} />
+      </mesh>
+      {/* Banner plate */}
+      <mesh position={[0, 0.08, 0]}>
+        <planeGeometry args={[1.5, 0.44]} />
+        <meshBasicMaterial color="#101720" transparent opacity={highlighted ? 0.95 : 0.82} />
+      </mesh>
+      {/* Severity rail (non-colour cue: rail + icon + text) */}
+      <mesh position={[-0.68, 0.08, 0.002]}>
+        <planeGeometry args={[0.07, 0.44]} />
+        <meshBasicMaterial color={color} />
+      </mesh>
+      {/* Icon dot: critical uses cross shape, sick uses triangle (shape ≠ colour alone) */}
+      {critical ? (
+        <group position={[-0.56, 0.08, 0.01]}>
+          <mesh><planeGeometry args={[0.14, 0.04]} /><meshBasicMaterial color={color} /></mesh>
+          <mesh rotation={[0, 0, Math.PI / 2]}><planeGeometry args={[0.14, 0.04]} /><meshBasicMaterial color={color} /></mesh>
+        </group>
+      ) : (
+        <mesh position={[-0.56, 0.08, 0.01]} rotation={[0, 0, Math.PI]}>
+          <coneGeometry args={[0.09, 0.16, 3]} />
+          <meshBasicMaterial color={color} />
+        </mesh>
+      )}
+      <Text position={[-0.42, 0.18, 0.01]} fontSize={0.14} color="#e7edf5" anchorX="left" outlineWidth={0.008} outlineColor="#101720">
+        {goatId}
+      </Text>
+      <Text position={[-0.42, 0.0, 0.01]} fontSize={0.11} color={color} anchorX="left" outlineWidth={0.006} outlineColor="#101720">
+        {label}
+      </Text>
+    </group>
+  );
+}
+
+export function conditionLabel(c: string): string {
+  switch (c) {
+    case "anemia": return "Anemia risk";
+    case "orf": return "Orf risk";
+    case "pneumonia_risk": return "Pneumonia risk";
+    case "unknown": return "Unreliable scan";
+    default: return "Review";
+  }
+}
+
+/** Compute flags from goat records — uses health_status + suspected_condition (never confidence alone). */
+export function computeFlags(goats: Array<{
+  goat_id: string;
+  health_status: string;
+  suspected_condition: string;
+  presence_status: string;
+}>) {
+  return goats
+    .filter((g) => g.health_status === "sick" || g.health_status === "critical")
+    .map((g) => ({
+      goatId: g.goat_id,
+      status: (g.health_status === "critical" ? "critical" : "sick") as FlagStatus,
+      condition: g.suspected_condition,
+    }));
+}

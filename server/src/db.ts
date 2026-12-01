@@ -1,0 +1,563 @@
+import { DatabaseSync } from "node:sqlite";
+import path from "node:path";
+import fs from "node:fs";
+import type {
+  ActionItem,
+  Alert,
+  FarmDataset,
+  FarmSummary,
+  Goat,
+  ProofOfLifeRecord,
+  ScanEvent,
+} from "./types.js";
+
+/** Thin data-access layer over SQLite. Route handlers never touch SQL. */
+export class Db {
+  readonly db: DatabaseSync;
+
+  constructor(dbPath: string) {
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    this.db = new DatabaseSync(dbPath);
+    this.migrate();
+  }
+
+  private migrate() {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS goats (
+        goat_id TEXT PRIMARY KEY,
+        tag_id TEXT UNIQUE NOT NULL,
+        name TEXT NOT NULL,
+        breed TEXT NOT NULL,
+        sex TEXT NOT NULL,
+        age_months INTEGER NOT NULL,
+        owner_id TEXT NOT NULL,
+        registration_time TEXT NOT NULL,
+        active INTEGER NOT NULL DEFAULT 1,
+        restriction TEXT NOT NULL DEFAULT 'active',
+        last_scan_time TEXT,
+        presence_status TEXT NOT NULL,
+        health_status TEXT NOT NULL,
+        suspected_condition TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS scan_events (
+        scan_id TEXT PRIMARY KEY,
+        goat_id TEXT NOT NULL REFERENCES goats(goat_id),
+        tag_id TEXT NOT NULL,
+        time_scan TEXT NOT NULL,
+        rfid_reader_id TEXT NOT NULL,
+        location TEXT NOT NULL,
+        rfid_detected INTEGER NOT NULL,
+        temperature_c REAL,
+        temperature_quality TEXT NOT NULL,
+        image_quality_score REAL,
+        scan_status TEXT NOT NULL,
+        presence_status TEXT NOT NULL,
+        health_status TEXT NOT NULL,
+        suspected_condition TEXT NOT NULL,
+        confidence_scores TEXT,
+        famacha_score INTEGER,
+        model_version TEXT,
+        requires_review INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_scan_goat_time ON scan_events(goat_id, time_scan DESC);
+      CREATE TABLE IF NOT EXISTS health_predictions (
+        prediction_id TEXT PRIMARY KEY,
+        scan_id TEXT NOT NULL REFERENCES scan_events(scan_id),
+        goat_id TEXT NOT NULL,
+        predicted_condition TEXT NOT NULL,
+        confidence_scores TEXT NOT NULL,
+        famacha_score INTEGER,
+        image_quality_score REAL,
+        requires_review INTEGER NOT NULL DEFAULT 0,
+        model_version TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS alerts (
+        alert_id TEXT PRIMARY KEY,
+        goat_id TEXT,
+        alert_type TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        message TEXT NOT NULL,
+        reason TEXT DEFAULT '',
+        recommended_action TEXT NOT NULL,
+        acknowledged INTEGER NOT NULL DEFAULT 0,
+        resolved INTEGER NOT NULL DEFAULT 0,
+        resolved_at TEXT
+      );
+      CREATE TABLE IF NOT EXISTS action_items (
+        action_id TEXT PRIMARY KEY,
+        goat_id TEXT,
+        alert_id TEXT,
+        priority TEXT NOT NULL,
+        action TEXT NOT NULL,
+        assigned_to TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at TEXT NOT NULL,
+        completed_at TEXT,
+        notes TEXT NOT NULL DEFAULT ''
+      );
+      CREATE TABLE IF NOT EXISTS proof_of_life_logs (
+        record_id TEXT PRIMARY KEY,
+        goat_id TEXT NOT NULL,
+        tag_id TEXT NOT NULL,
+        owner_id TEXT NOT NULL,
+        scan_id TEXT NOT NULL,
+        timestamp TEXT NOT NULL,
+        reader_id TEXT NOT NULL,
+        previous_hash TEXT,
+        record_hash TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+    `);
+  }
+
+  get datasetGeneratedAt(): string | null {
+    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'dataset_generated_at'").get() as
+      | { value: string }
+      | undefined;
+    return row?.value ?? null;
+  }
+
+  getReaderStatus(): "online" | "offline" {
+    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'rfid_reader_status'").get() as
+      | { value: string }
+      | undefined;
+    return (row?.value as "online" | "offline") ?? "online";
+  }
+
+  setReaderStatus(status: "online" | "offline") {
+    this.db
+      .prepare(
+        "INSERT INTO meta(key,value) VALUES('rfid_reader_status',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+      )
+      .run(status);
+  }
+
+  seed(dataset: FarmDataset) {
+    const run = () => {
+      // Idempotent: skip if this dataset version is already loaded.
+      const existing = this.db
+        .prepare("SELECT value FROM meta WHERE key = 'dataset_version'")
+        .get() as { value: string } | undefined;
+      if (existing?.value === dataset.metadata.version && this.db.prepare("SELECT COUNT(*) c FROM goats").get() !== undefined) {
+        const count = (this.db.prepare("SELECT COUNT(*) AS c FROM goats").get() as { c: number }).c;
+        if (count === dataset.goats.length) return;
+      }
+
+      this.db.exec("DELETE FROM proof_of_life_logs; DELETE FROM health_predictions; DELETE FROM scan_events; DELETE FROM action_items; DELETE FROM alerts; DELETE FROM goats;");
+
+      const insGoat = this.db.prepare(
+        `INSERT INTO goats (goat_id,tag_id,name,breed,sex,age_months,owner_id,registration_time,active,restriction,last_scan_time,presence_status,health_status,suspected_condition)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      );
+      for (const g of dataset.goats) {
+        insGoat.run(
+          g.goat_id, g.tag_id, g.name, g.breed, g.sex, g.age_months, g.owner_id,
+          g.registration_time, g.active ? 1 : 0, g.restriction ?? "active",
+          g.last_scan_time, g.presence_status, g.health_status, g.suspected_condition
+        );
+      }
+
+      const insScan = this.db.prepare(
+        `INSERT INTO scan_events (scan_id,goat_id,tag_id,time_scan,rfid_reader_id,location,rfid_detected,temperature_c,temperature_quality,image_quality_score,scan_status,presence_status,health_status,suspected_condition,confidence_scores,famacha_score,model_version,requires_review)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      );
+      for (const s of dataset.scan_events) {
+        insScan.run(
+          s.scan_id, s.goat_id, s.tag_id, s.time_scan, s.rfid_reader_id, s.location,
+          s.rfid_detected ? 1 : 0, s.temperature_c, s.temperature_quality, s.image_quality_score,
+          s.scan_status, s.presence_status, s.health_status, s.suspected_condition,
+          s.confidence_scores ? JSON.stringify(s.confidence_scores) : null,
+          s.famacha_score, s.model_version, s.requires_review ? 1 : 0
+        );
+      }
+
+      const insPred = this.db.prepare(
+        `INSERT INTO health_predictions (prediction_id,scan_id,goat_id,predicted_condition,confidence_scores,famacha_score,image_quality_score,requires_review,model_version,created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`
+      );
+      for (const p of dataset.health_predictions) {
+        insPred.run(
+          p.prediction_id, p.scan_id, p.goat_id, p.predicted_condition,
+          JSON.stringify(p.confidence_scores), p.famacha_score, p.image_quality_score,
+          p.requires_review ? 1 : 0, p.model_version, p.created_at
+        );
+      }
+
+      const insAlert = this.db.prepare(
+        `INSERT INTO alerts (alert_id,goat_id,alert_type,severity,created_at,message,reason,recommended_action,acknowledged,resolved)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`
+      );
+      for (const a of dataset.alerts) {
+        insAlert.run(
+          a.alert_id, a.goat_id, a.alert_type, a.severity, a.created_at, a.message,
+          a.reason ?? "", a.recommended_action, a.acknowledged ? 1 : 0, a.resolved ? 1 : 0
+        );
+      }
+
+      const insAction = this.db.prepare(
+        `INSERT INTO action_items (action_id,goat_id,alert_id,priority,action,assigned_to,status,created_at,completed_at,notes)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`
+      );
+      for (const a of dataset.action_items) {
+        insAction.run(
+          a.action_id, a.goat_id, a.alert_id, a.priority, a.action, a.assigned_to,
+          a.status, a.created_at, a.completed_at, a.notes
+        );
+      }
+
+      const insPol = this.db.prepare(
+        `INSERT INTO proof_of_life_logs (record_id,goat_id,tag_id,owner_id,scan_id,timestamp,reader_id,previous_hash,record_hash)
+         VALUES (?,?,?,?,?,?,?,?,?)`
+      );
+      for (const p of dataset.proof_of_life_logs) {
+        insPol.run(p.record_id, p.goat_id, p.tag_id, p.owner_id, p.scan_id, p.timestamp, p.reader_id, p.previous_hash, p.record_hash);
+      }
+
+      this.db
+        .prepare(
+          "INSERT INTO meta(key,value) VALUES('dataset_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+        )
+        .run(dataset.metadata.version);
+      this.db
+        .prepare(
+          "INSERT INTO meta(key,value) VALUES('dataset_generated_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value"
+        )
+        .run(dataset.metadata.generated_at);
+    };
+    this.db.exec("BEGIN");
+    try {
+      run();
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  listGoats(): Goat[] {
+    const rows = this.db.prepare("SELECT * FROM goats ORDER BY goat_id").all() as any[];
+    return rows.map(rowToGoat);
+  }
+
+  getGoat(goatId: string): Goat | undefined {
+    const row = this.db.prepare("SELECT * FROM goats WHERE goat_id = ?").get(goatId) as any;
+    return row ? rowToGoat(row) : undefined;
+  }
+
+  getGoatByTag(tagId: string): Goat | undefined {
+    const row = this.db.prepare("SELECT * FROM goats WHERE tag_id = ?").get(tagId) as any;
+    return row ? rowToGoat(row) : undefined;
+  }
+
+  updateGoatStatus(goatId: string, fields: Partial<Pick<Goat, "last_scan_time" | "presence_status" | "health_status" | "suspected_condition" | "restriction" | "active">>) {
+    const sets: string[] = [];
+    const vals: (string | number | null)[] = [];
+    const map: Record<string, string> = {
+      last_scan_time: "last_scan_time",
+      presence_status: "presence_status",
+      health_status: "health_status",
+      suspected_condition: "suspected_condition",
+      restriction: "restriction",
+      active: "active",
+    };
+    for (const [k, col] of Object.entries(map)) {
+      if (k in fields) {
+        sets.push(`${col} = ?`);
+      vals.push(k === "active" ? ((fields as any)[k] ? 1 : 0) : ((fields as any)[k] as string | number | null));
+      }
+    }
+    if (!sets.length) return;
+    vals.push(goatId);
+    this.db.prepare(`UPDATE goats SET ${sets.join(", ")} WHERE goat_id = ?`).run(...vals);
+  }
+
+  listScansForGoat(goatId: string, limit: number, offset: number): ScanEvent[] {
+    const rows = this.db
+      .prepare("SELECT * FROM scan_events WHERE goat_id = ? ORDER BY time_scan DESC LIMIT ? OFFSET ?")
+      .all(goatId, limit, offset) as any[];
+    return rows.map(rowToScan);
+  }
+
+  countScansForGoat(goatId: string): number {
+    return (this.db.prepare("SELECT COUNT(*) c FROM scan_events WHERE goat_id = ?").get(goatId) as { c: number }).c;
+  }
+
+  getScan(scanId: string): ScanEvent | undefined {
+    const row = this.db.prepare("SELECT * FROM scan_events WHERE scan_id = ?").get(scanId) as any;
+    return row ? rowToScan(row) : undefined;
+  }
+
+  getLatestScan(goatId: string): ScanEvent | undefined {
+    const row = this.db
+      .prepare("SELECT * FROM scan_events WHERE goat_id = ? ORDER BY time_scan DESC LIMIT 1")
+      .get(goatId) as any;
+    return row ? rowToScan(row) : undefined;
+  }
+
+  insertScan(s: ScanEvent) {
+    this.db.prepare(
+      `INSERT INTO scan_events (scan_id,goat_id,tag_id,time_scan,rfid_reader_id,location,rfid_detected,temperature_c,temperature_quality,image_quality_score,scan_status,presence_status,health_status,suspected_condition,confidence_scores,famacha_score,model_version,requires_review)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).run(
+      s.scan_id, s.goat_id, s.tag_id, s.time_scan, s.rfid_reader_id, s.location,
+      s.rfid_detected ? 1 : 0, s.temperature_c, s.temperature_quality, s.image_quality_score,
+      s.scan_status, s.presence_status, s.health_status, s.suspected_condition,
+      s.confidence_scores ? JSON.stringify(s.confidence_scores) : null,
+      s.famacha_score, s.model_version, s.requires_review ? 1 : 0
+    );
+  }
+
+  nextScanId(): string {
+    const row = this.db.prepare("SELECT scan_id FROM scan_events ORDER BY scan_id DESC LIMIT 1").get() as
+      | { scan_id: string }
+      | undefined;
+    const num = row ? parseInt(row.scan_id.replace("SCAN-", ""), 10) : 10000;
+    return `SCAN-${num + 1}`;
+  }
+
+  listAlerts(): Alert[] {
+    const rows = this.db.prepare("SELECT * FROM alerts ORDER BY resolved ASC, created_at DESC").all() as any[];
+    return rows.map(rowToAlert);
+  }
+
+  getAlert(alertId: string): Alert | undefined {
+    const row = this.db.prepare("SELECT * FROM alerts WHERE alert_id = ?").get(alertId) as any;
+    return row ? rowToAlert(row) : undefined;
+  }
+
+  findActiveAlert(goatId: string, alertType: string): Alert | undefined {
+    const row = this.db
+      .prepare("SELECT * FROM alerts WHERE goat_id = ? AND alert_type = ? AND resolved = 0")
+      .get(goatId, alertType) as any;
+    return row ? rowToAlert(row) : undefined;
+  }
+
+  insertAlert(a: Alert) {
+    this.db.prepare(
+      `INSERT INTO alerts (alert_id,goat_id,alert_type,severity,created_at,message,reason,recommended_action,acknowledged,resolved)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`
+    ).run(a.alert_id, a.goat_id, a.alert_type, a.severity, a.created_at, a.message, a.reason ?? "", a.recommended_action, a.acknowledged ? 1 : 0, a.resolved ? 1 : 0);
+  }
+
+  setAlertAcknowledged(alertId: string, ack: boolean) {
+    this.db.prepare("UPDATE alerts SET acknowledged = ? WHERE alert_id = ?").run(ack ? 1 : 0, alertId);
+  }
+
+  resolveAlert(alertId: string, whenIso: string) {
+    this.db.prepare("UPDATE alerts SET resolved = 1, resolved_at = ? WHERE alert_id = ?").run(whenIso, alertId);
+  }
+
+  nextAlertId(): string {
+    const row = this.db.prepare("SELECT alert_id FROM alerts ORDER BY alert_id DESC LIMIT 1").get() as
+      | { alert_id: string }
+      | undefined;
+    const num = row ? parseInt(row.alert_id.replace("ALT-", ""), 10) : 0;
+    return `ALT-${String(num + 1).padStart(3, "0")}`;
+  }
+
+  listActions(): ActionItem[] {
+    const rows = this.db
+      .prepare("SELECT * FROM action_items ORDER BY status ASC, CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, created_at DESC")
+      .all() as any[];
+    return rows.map(rowToAction);
+  }
+
+  getAction(actionId: string): ActionItem | undefined {
+    const row = this.db.prepare("SELECT * FROM action_items WHERE action_id = ?").get(actionId) as any;
+    return row ? rowToAction(row) : undefined;
+  }
+
+  insertAction(a: ActionItem) {
+    this.db.prepare(
+      `INSERT INTO action_items (action_id,goat_id,alert_id,priority,action,assigned_to,status,created_at,completed_at,notes)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`
+    ).run(a.action_id, a.goat_id, a.alert_id, a.priority, a.action, a.assigned_to, a.status, a.created_at, a.completed_at, a.notes);
+  }
+
+  completeAction(actionId: string, whenIso: string, notes?: string) {
+    if (notes !== undefined) {
+      this.db.prepare("UPDATE action_items SET status='completed', completed_at=?, notes=? WHERE action_id=?").run(whenIso, notes, actionId);
+    } else {
+      this.db.prepare("UPDATE action_items SET status='completed', completed_at=? WHERE action_id=?").run(whenIso, actionId);
+    }
+  }
+
+  updateAction(actionId: string, fields: Partial<Pick<ActionItem, "assigned_to" | "status" | "notes">>) {
+    const sets: string[] = [];
+    const vals: (string | number | null)[] = [];
+    if (fields.assigned_to !== undefined) { sets.push("assigned_to=?"); vals.push(fields.assigned_to); }
+    if (fields.status !== undefined) { sets.push("status=?"); vals.push(fields.status); }
+    if (fields.notes !== undefined) { sets.push("notes=?"); vals.push(fields.notes); }
+    if (!sets.length) return;
+    vals.push(actionId);
+    this.db.prepare(`UPDATE action_items SET ${sets.join(", ")} WHERE action_id = ?`).run(...vals);
+  }
+
+  nextActionId(): string {
+    const row = this.db.prepare("SELECT action_id FROM action_items ORDER BY action_id DESC LIMIT 1").get() as
+      | { action_id: string }
+      | undefined;
+    const num = row ? parseInt(row.action_id.replace("ACT-", ""), 10) : 0;
+    return `ACT-${String(num + 1).padStart(3, "0")}`;
+  }
+
+  listProofOfLife(goatId?: string, limit = 50, offset = 0): ProofOfLifeRecord[] {
+    const rows = goatId
+      ? this.db.prepare("SELECT * FROM proof_of_life_logs WHERE goat_id=? ORDER BY timestamp DESC LIMIT ? OFFSET ?").all(goatId, limit, offset) as any[]
+      : this.db.prepare("SELECT * FROM proof_of_life_logs ORDER BY timestamp DESC LIMIT ? OFFSET ?").all(limit, offset) as any[];
+    return rows.map((r) => ({
+      record_id: r.record_id,
+      goat_id: r.goat_id,
+      tag_id: r.tag_id,
+      owner_id: r.owner_id,
+      scan_id: r.scan_id,
+      timestamp: r.timestamp,
+      reader_id: r.reader_id,
+      previous_hash: r.previous_hash,
+      record_hash: r.record_hash,
+    }));
+  }
+
+  insertProofOfLife(p: ProofOfLifeRecord) {
+    this.db.prepare(
+      `INSERT INTO proof_of_life_logs (record_id,goat_id,tag_id,owner_id,scan_id,timestamp,reader_id,previous_hash,record_hash)
+       VALUES (?,?,?,?,?,?,?,?,?)`
+    ).run(p.record_id, p.goat_id, p.tag_id, p.owner_id, p.scan_id, p.timestamp, p.reader_id, p.previous_hash, p.record_hash);
+  }
+
+  nextPolId(): string {
+    const row = this.db.prepare("SELECT record_id FROM proof_of_life_logs ORDER BY record_id DESC LIMIT 1").get() as
+      | { record_id: string }
+      | undefined;
+    const num = row ? parseInt(row.record_id.replace("POL-", ""), 10) : 30000;
+    return `POL-${num + 1}`;
+  }
+
+  listPredictionsForGoat(goatId: string, limit = 100): any[] {
+    const rows = this.db
+      .prepare("SELECT * FROM health_predictions WHERE goat_id = ? ORDER BY created_at DESC LIMIT ?")
+      .all(goatId, limit) as any[];
+    return rows.map((r) => ({
+      prediction_id: r.prediction_id,
+      scan_id: r.scan_id,
+      goat_id: r.goat_id,
+      predicted_condition: r.predicted_condition,
+      confidence_scores: JSON.parse(r.confidence_scores),
+      famacha_score: r.famacha_score,
+      image_quality_score: r.image_quality_score,
+      requires_review: !!r.requires_review,
+      model_version: r.model_version,
+      created_at: r.created_at,
+    }));
+  }
+
+  farmSummary(nowIso: string): FarmSummary {
+    const goats = this.listGoats();
+    const active = goats.filter((g) => g.active);
+    const presence = { present: 0, overdue: 0, missing: 0 };
+    const health = { healthy: 0, sick: 0, critical: 0 };
+    const conditions: Record<string, number> = {};
+    for (const g of active) {
+      presence[g.presence_status] = (presence[g.presence_status] ?? 0) + 1;
+      if (g.health_status === "healthy") health.healthy++;
+      else if (g.health_status === "sick") health.sick++;
+      else if (g.health_status === "critical") health.critical++;
+      conditions[g.suspected_condition] = (conditions[g.suspected_condition] ?? 0) + 1;
+    }
+    const openAlerts = (this.db.prepare("SELECT COUNT(*) c FROM alerts WHERE resolved=0").get() as { c: number }).c;
+    const pending = (this.db.prepare("SELECT COUNT(*) c FROM action_items WHERE status != 'completed'").get() as { c: number }).c;
+    return {
+      generated_at: nowIso,
+      total_goats: goats.length,
+      active_goats: active.length,
+      presence,
+      health,
+      suspected_conditions: conditions,
+      open_alerts: openAlerts,
+      pending_actions: pending,
+      rfid_reader_status: this.getReaderStatus(),
+    };
+  }
+
+  close() {
+    this.db.close();
+  }
+}
+
+function rowToGoat(r: any): Goat {
+  return {
+    goat_id: r.goat_id,
+    tag_id: r.tag_id,
+    name: r.name,
+    breed: r.breed,
+    sex: r.sex,
+    age_months: r.age_months,
+    owner_id: r.owner_id,
+    registration_time: r.registration_time,
+    active: !!r.active,
+    restriction: r.restriction,
+    last_scan_time: r.last_scan_time,
+    presence_status: r.presence_status,
+    health_status: r.health_status,
+    suspected_condition: r.suspected_condition,
+  };
+}
+
+function rowToScan(r: any): ScanEvent {
+  return {
+    scan_id: r.scan_id,
+    goat_id: r.goat_id,
+    tag_id: r.tag_id,
+    time_scan: r.time_scan,
+    rfid_reader_id: r.rfid_reader_id,
+    location: r.location,
+    rfid_detected: !!r.rfid_detected,
+    temperature_c: r.temperature_c,
+    temperature_quality: r.temperature_quality,
+    image_quality_score: r.image_quality_score,
+    scan_status: r.scan_status,
+    presence_status: r.presence_status,
+    health_status: r.health_status,
+    suspected_condition: r.suspected_condition,
+    confidence_scores: r.confidence_scores ? JSON.parse(r.confidence_scores) : null,
+    famacha_score: r.famacha_score,
+    model_version: r.model_version,
+    requires_review: !!r.requires_review,
+  };
+}
+
+function rowToAlert(r: any): Alert {
+  return {
+    alert_id: r.alert_id,
+    goat_id: r.goat_id,
+    alert_type: r.alert_type,
+    severity: r.severity,
+    created_at: r.created_at,
+    message: r.message,
+    reason: r.reason,
+    recommended_action: r.recommended_action,
+    acknowledged: !!r.acknowledged,
+    resolved: !!r.resolved,
+    resolved_at: r.resolved_at ?? null,
+  };
+}
+
+function rowToAction(r: any): ActionItem {
+  return {
+    action_id: r.action_id,
+    goat_id: r.goat_id,
+    alert_id: r.alert_id,
+    priority: r.priority,
+    action: r.action,
+    assigned_to: r.assigned_to,
+    status: r.status,
+    created_at: r.created_at,
+    completed_at: r.completed_at,
+    notes: r.notes,
+  };
+}

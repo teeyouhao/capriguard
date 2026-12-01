@@ -33,7 +33,7 @@ const lerpAngle = (a: number, b: number, t: number) => a + (b - a) * Math.min(1,
  *  - Body children (head/jaw/arms/torso): gestures only, never touch the root.
  * Respects prefers-reduced-motion by damping amplitudes.
  */
-export function useSupervisorAnimation(state: SupervisorAnimationState, gesture: Gesture, reducedMotion: boolean) {
+export function useSupervisorAnimation(state: SupervisorAnimationState, gesture: Gesture, reducedMotion: boolean, speechPulse?: React.MutableRefObject<number>) {
   const group = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
   const head = useRef<THREE.Group>(null);
@@ -105,8 +105,12 @@ export function useSupervisorAnimation(state: SupervisorAnimationState, gesture:
     if (jaw.current) {
       let open = 0;
       if (state === "speaking" || state === "warning") {
-        open = Math.max(0, Math.sin(t * 9.5)) * 0.55 * damp;
-        if (Math.sin(t * 0.45) > 0.9) open = 0; // natural pauses
+        // Word-boundary pulse (from speech synthesis boundary events) opens
+        // the mouth; the procedural syllable loop fills gaps when boundary
+        // events are unavailable.
+        const pulse = speechPulse?.current ?? 0;
+        open = Math.max(Math.max(0, Math.sin(t * 9.5)) * 0.55, pulse * 0.7) * damp;
+        if (Math.sin(t * 0.45) > 0.9 && pulse < 0.2) open = 0; // natural pauses
       }
       jaw.current.rotation.x += (open - jaw.current.rotation.x) * Math.min(1, delta * 10);
     }

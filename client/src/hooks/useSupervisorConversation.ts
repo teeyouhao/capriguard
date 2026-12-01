@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiPost, type SupervisorAnswer, type SupervisorIntent } from "../api";
-import { BrowserSpeechVoiceProvider, SilentVoiceProvider, type SupervisorVoiceProvider } from "../three/voice";
+import { BrowserSpeechVoiceProvider, SilentVoiceProvider, createVoiceProvider, type SupervisorVoiceProvider } from "../three/voice";
 import type { SupervisorAnimationState, Gesture } from "../three/supervisorAnimation";
 
 const MUTE_KEY = "capriguard-supervisor-muted";
@@ -34,11 +34,9 @@ export function useSupervisorConversation(opts: {
   const [busy, setBusy] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const lastAnswer = useRef<SupervisorAnswer | null>(null);
-  const voiceRef = useRef<SupervisorVoiceProvider>(
-    typeof window !== "undefined" && "speechSynthesis" in window
-      ? new BrowserSpeechVoiceProvider()
-      : new SilentVoiceProvider()
-  );
+  const voiceRef = useRef<SupervisorVoiceProvider>(createVoiceProvider());
+  /** 1 right after a word boundary, decays in the animation frame loop. */
+  const speechPulse = useRef(0);
 
   const { onAnswer, onStateChange } = opts;
   const onAnswerRef = useRef(onAnswer);
@@ -70,6 +68,7 @@ export function useSupervisorConversation(opts: {
     setSpeaking(true);
     void voiceRef.current.speak(a.spokenText, {
       onStart: () => changeState("speaking"),
+      onBoundary: () => { speechPulse.current = 1; },
       onEnd: () => { setSpeaking(false); changeState("conversationIdle"); },
       onError: () => { setSpeaking(false); changeState("conversationIdle"); },
     });
@@ -94,6 +93,7 @@ export function useSupervisorConversation(opts: {
         setSpeaking(true);
         void voiceRef.current.speak(ans.spokenText, {
           onStart: () => changeState("speaking"),
+          onBoundary: () => { speechPulse.current = 1; },
           onEnd: () => { setSpeaking(false); changeState("conversationIdle"); },
           onError: () => { setSpeaking(false); changeState("conversationIdle"); },
         });
@@ -116,5 +116,5 @@ export function useSupervisorConversation(opts: {
     changeState("conversationIdle");
   }, [changeState]);
 
-  return { log, state, gesture, muted, setMuted, speaking, busy, ask, stopSpeaking, replay, close };
+  return { log, state, gesture, muted, setMuted, speaking, busy, ask, stopSpeaking, replay, close, speechPulse };
 }

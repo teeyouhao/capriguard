@@ -171,8 +171,13 @@ export function WeatherEffects({ weather }: { weather: Weather }) {
     return geo;
   }, [active, count]);
 
+  // Fade particles in/out smoothly instead of popping when weather changes.
+  const fadeRef = useRef(0);
   useFrame((_, delta) => {
     if (!ref.current || !geometry) return;
+    const target = weather === "storm" ? 0.65 : 0.45;
+    fadeRef.current += (target - fadeRef.current) * Math.min(1, delta * 1.5);
+    (ref.current.material as THREE.PointsMaterial).opacity = fadeRef.current;
     const pos = geometry.attributes.position as THREE.BufferAttribute;
     const speed = weather === "storm" ? 16 : 10;
     for (let i = 0; i < count; i++) {

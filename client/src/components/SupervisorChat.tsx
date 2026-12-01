@@ -25,13 +25,15 @@ interface ChatMsg {
  * speaking status, mute, stop, replay, typing indicator, and structured
  * answer rendering with clickable affected goats.
  */
-export default function SupervisorChat({ onClose, onAnswer, onStateChange, onOpenGoat, reducedMotion = false }: {
+export default function SupervisorChat({ onClose, onAnswer, onStateChange, onOpenGoat, reducedMotion = false, speechPulseRef }: {
   onClose: () => void;
   onAnswer?: (answer: SupervisorAnswer) => void;
   onStateChange?: (s: SupervisorAnimationState) => void;
   /** Clicking an affected goat: stop audio, focus the goat in 3D, open details. */
   onOpenGoat?: (goatId: string) => void;
   reducedMotion?: boolean;
+  /** Ref fed with word-boundary pulses to sync the 3D mouth to speech. */
+  speechPulseRef?: React.MutableRefObject<number> | null;
 }) {
   const [input, setInput] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);

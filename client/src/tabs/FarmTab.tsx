@@ -110,6 +110,7 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
   const [highlightedGoats, setHighlightedGoats] = useState<Set<string>>(new Set());
   const [cameraGoal, setCameraGoal] = useState<CameraGoal>({ type: "overview" });
   const controlsRef = useRef<any>(null);
+  const speechPulseRef = useRef(0);
 
   const reducedMotion =
     typeof window !== "undefined" &&
@@ -277,6 +278,7 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
           onAnswer={handleSupervisorAnswer}
           onStateChange={handleSupervisorAnimationState}
           onOpenGoat={handleChatGoatOpen}
+          speechPulseRef={speechPulseRef}
           reducedMotion={reducedMotion}
         />
       )}

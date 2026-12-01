@@ -154,8 +154,8 @@ export class RuleBasedSupervisorProvider implements SupervisorProvider {
     }
 
     // --- why is goat X ... / specific goat question ---
-    if (/why|classified|reason|tell me about|status of/ .test(q) && /g0\d+/i.test(q)) {
-      const id = (q.match(/g0\d+/i) ?? [""])[0].toUpperCase();
+    if (/why|classified|reason|tell me about|status of/.test(q) && /g\d+/i.test(q)) {
+      const id = (q.match(/g\d+/i) ?? [""])[0].toUpperCase();
       const goat = ctx.goats.find((g) => g.goat_id === id);
       if (!goat) {
         return {

@@ -60,7 +60,23 @@ export default function VaultTab({ refreshKey }: { refreshKey: number }) {
     URL.revokeObjectURL(url);
   }
 
-  if (state === "loading") return <div className="panel"><p className="loading">Loading vault…</p></div>;
+  if (state === "loading") {
+    return (
+      <div className="panel">
+        <h1 className="page-title">Vault — Goat Management &amp; History</h1>
+        <div className="skeleton-row" style={{ width: "60%" }} />
+        <div className="cards">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="card skeleton-card">
+              <div className="skeleton-row" style={{ width: "55%" }} />
+              <div className="skeleton-row" style={{ width: "75%" }} />
+              <div className="skeleton-row" style={{ width: "40%" }} />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
   if (state === "error") return <div className="panel"><p className="error">Could not load the vault.</p></div>;
 
   return (
@@ -87,11 +103,12 @@ export default function VaultTab({ refreshKey }: { refreshKey: number }) {
           <option value="last_scan">Sort: last scan</option>
         </select>
         <button className="act" onClick={exportCsv}>Export CSV</button>
+        <span className="count-chip" aria-live="polite">{filtered.length} of {goats.length} goats</span>
       </div>
 
       {filtered.length === 0 && <p className="empty">No goats match the current filters.</p>}
       <div className="cards">
-        {filtered.slice(0, 24).map((g, i) => (
+        {filtered.map((g, i) => (
           <RevealOnce key={g.goat_id} delay={Math.min(i * 0.035, 0.35)}>
           <div className="card" onClick={() => setSelected(g.goat_id)}>
             <h3>{g.goat_id} — {g.name}</h3>

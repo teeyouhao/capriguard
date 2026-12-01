@@ -5,15 +5,17 @@ import { useSupervisorAnimation, type SupervisorAnimationState, type Gesture } f
  * ROOT stays at its current position while the BODY turns to the camera and
  * gestures. Clickable to open the supervisor chat.
  */
-export function OwnerModel({ onClick, state = "walking", gesture = "TalkNeutral", reducedMotion = false, positionRef }: {
+export function OwnerModel({ onClick, state = "walking", gesture = "TalkNeutral", reducedMotion = false, positionRef, speechPulseRef }: {
   onClick: () => void;
   state?: SupervisorAnimationState;
   gesture?: Gesture;
   reducedMotion?: boolean;
   /** Optional ref that always holds the supervisor's live world position. */
   positionRef?: React.MutableRefObject<[number, number, number]> | null;
+  /** Optional ref receiving word-boundary pulses for mouth sync. */
+  speechPulseRef?: React.MutableRefObject<number> | null;
 }) {
-  const { group, body, head, jaw, armL, armR, torso, rootPosition } = useSupervisorAnimation(state, gesture, reducedMotion);
+  const { group, body, head, jaw, armL, armR, torso, rootPosition } = useSupervisorAnimation(state, gesture, reducedMotion, speechPulseRef ?? undefined);
   if (positionRef) positionRef.current = rootPosition.current;
 
   const skin = <meshStandardMaterial color="#e8c49c" roughness={0.7} />;

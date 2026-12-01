@@ -1,74 +1,30 @@
 import { useMemo } from "react";
 import { Text } from "@react-three/drei";
-import * as THREE from "three";
 import { ZONE_DEFS, type FarmZoneDefinition } from "./zones";
+import { FenceLine } from "./FenceLine";
+import {
+  penCorners,
+  penSides,
+  dedupeEdges,
+  type FencePoint,
+} from "./fenceGeometry";
 
 /**
- * Internal status pens: fences generated from zone definitions (post
- * spacing + gate position), signs, and subtle ground boundary markers.
- * Reuses the outer fence's visual language but slightly shorter.
+ * Internal status pens: closed rectangular perimeters generated from zone
+ * definitions with a gate gap on the configured side. All fence geometry
+ * renders through the shared FenceLine component; shared edges between
+ * adjacent pens render exactly once.
  */
 
-const POST_SPACING = 1.55;
-const RAIL_HEIGHTS = [0.62, 0.34];
+const GATE_WIDTH = 1.5;
 
-function FenceSegment({ from, to, height = 0.92 }: { from: [number, number]; to: [number, number]; height?: number }) {
-  const { posts, rails } = useMemo(() => {
-    const [x1, z1] = from, [x2, z2] = to;
-    const dx = x2 - x1, dz = z2 - z1;
-    const len = Math.hypot(dx, dz);
-    const count = Math.max(2, Math.round(len / POST_SPACING) + 1);
-    const posts: Array<[number, number]> = [];
-    const rails: Array<{ pos: [number, number, number]; rotY: number; len: number }> = [];
-    for (let i = 0; i < count; i++) {
-      const t = i / (count - 1);
-      posts.push([x1 + dx * t, z1 + dz * t]);
-    }
-    for (const h of RAIL_HEIGHTS) {
-      rails.push({
-        pos: [(x1 + x2) / 2, h, (z1 + z2) / 2],
-        rotY: Math.abs(dx) > Math.abs(dz) ? 0 : Math.PI / 2,
-        len,
-      });
-    }
-    return { posts, rails };
-  }, [from, to]);
-
-  return (
-    <group>
-      {posts.map(([x, z], i) => (
-        <mesh key={`p${i}`} position={[x, height / 2, z]} castShadow>
-          <boxGeometry args={[0.12, height, 0.12]} />
-          <meshStandardMaterial color="#8a6a48" roughness={0.95} />
-        </mesh>
-      ))}
-      {rails.map((r, i) => (
-        <mesh key={`r${i}`} position={r.pos} rotation={[0, r.rotY, 0]}>
-          <boxGeometry args={r.rotY === 0 ? [r.len, 0.07, 0.05] : [0.05, 0.07, r.len]} />
-          <meshStandardMaterial color="#a08050" />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
-/** Gate opening on one side of the pen: two hinge posts framing the gap,
- *  with a coloured lintel bar overhead. Straight geometry only — angled
- *  plank wings read as broken fence in the top-down god view. */
-function PenGate({ zone, position, rotation }: { zone: FarmZoneDefinition; position: [number, number]; rotation: number }) {
+/** Coloured lintel over a gate gap marks the opening without angled planks. */
+function GateMarker({ zone, position }: { zone: FarmZoneDefinition; position: FencePoint }) {
   const color = zone.color;
   return (
-    <group position={[position[0], 0, position[1]]} rotation={[0, rotation, 0]}>
-      {/* Hinge posts at the gap edges */}
-      {[-1, 1].map((sign) => (
-        <mesh key={sign} position={[sign * 0.85, 0.55, 0]} castShadow>
-          <boxGeometry args={[0.12, 1.1, 0.12]} />
-          <meshStandardMaterial color="#8a6a48" roughness={0.95} />
-        </mesh>
-      ))}
-      {/* Coloured lintel over the gap marks the gate without diagonal planks */}
+    <group position={[position.x, 0, position.z]}>
       <mesh position={[0, 1.02, 0]}>
-        <boxGeometry args={[1.6, 0.09, 0.09]} />
+        <boxGeometry args={[GATE_WIDTH, 0.09, 0.09]} />
         <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.25} roughness={0.8} />
       </mesh>
     </group>
@@ -145,21 +101,70 @@ function ZoneGroundMarker({ zone }: { zone: FarmZoneDefinition }) {
 
 /** All internal status zones (incl. the fenced Healthy Herd Area). */
 export function FarmStatusZones({ counts }: { counts: Record<string, number> }) {
-  const pens = useMemo(() => ZONE_DEFS.map((zone) => buildPen(zone)), []);
+  const pens = useMemo(() => {
+    // Build every pen as a closed 4-corner perimeter with a gate on its
+    // configured side, then dedupe shared edges so each renders once.
+    const perPen = ZONE_DEFS.map((zone) => {
+      const corners = penCorners({ x: zone.center[0], z: zone.center[1] }, zone.width, zone.depth);
+      const gateSide = zone.gateSide === "south" ? 0 : zone.gateSide === "east" ? 1 : zone.gateSide === "north" ? 2 : 3;
+      return { zone, sides: penSides(corners, gateSide, { centerMeters: zone.width / 2, width: GATE_WIDTH }) };
+    });
+    const seen = new Set<string>();
+    const out: Array<{ zone: FarmZoneDefinition; sides: typeof perPen[0]["sides"] }> = [];
+    for (const pen of perPen) {
+      const sides = dedupeEdges(pen.sides).filter((s) => {
+        const key = s.from.x.toFixed(3) + "," + s.from.z.toFixed(3) + "|" + s.to.x.toFixed(3) + "," + s.to.z.toFixed(3);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      out.push({ zone: pen.zone, sides });
+    }
+    return out;
+  }, []);
   return (
     <group>
-      {pens.map(({ zone, fences, gate }) => (
+      {pens.map(({ zone, sides }) => (
         <group key={zone.id}>
           {/* The big healthy area gets only a sign, light outline and fence — no heavy tint overlay */}
           {zone.id !== "healthy" && <ZoneGroundMarker zone={zone} />}
-          {fences.map((f, i) => <FenceSegment key={i} from={f.from} to={f.to} />)}
-          <PenGate zone={zone} position={gate.position} rotation={gate.rotation} />
+          {sides.map((s, i) => {
+            const gate = s.gate;
+            return (
+              <group key={i}>
+                <FenceLine
+                  start={s.from}
+                  end={s.to}
+                  postSpacing={1.55}
+                  postHeight={0.92}
+                  railLevels={[0.62, 0.34]}
+                  gate={gate ? { center: gateMetersToNormalized(s.from, s.to, gate.centerMeters), width: gate.width } : undefined}
+                />
+                {gate && (
+                  <GateMarker zone={zone} position={pointAlong(s.from, s.to, gate.centerMeters)} />
+                )}
+              </group>
+            );
+          })}
           <ZoneSign zone={zone} />
           <PenCountText zone={zone} count={counts[zone.id] ?? 0} />
         </group>
       ))}
     </group>
   );
+}
+
+/** Meters-along → normalized 0–1 gate centre for a segment. */
+function gateMetersToNormalized(from: FencePoint, to: FencePoint, meters: number): number {
+  const len = Math.hypot(to.x - from.x, to.z - from.z);
+  return Math.min(1, Math.max(0, meters / len));
+}
+
+/** World point `meters` along the from→to segment. */
+function pointAlong(from: FencePoint, to: FencePoint, meters: number): FencePoint {
+  const len = Math.hypot(to.x - from.x, to.z - from.z);
+  const t = len === 0 ? 0 : meters / len;
+  return { x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t };
 }
 
 function PenCountText({ zone, count }: { zone: FarmZoneDefinition; count: number }) {
@@ -175,56 +180,4 @@ function PenCountText({ zone, count }: { zone: FarmZoneDefinition; count: number
       {`${zone.label} · ${count}`}
     </Text>
   );
-}
-
-/** Generate fence segments (with a gate gap) from the zone definition. */
-function buildPen(zone: FarmZoneDefinition) {
-  const { center, width, depth, gateSide } = zone;
-  const hw = width / 2, hd = depth / 2;
-  const x0 = center[0] - hw, x1 = center[0] + hw;
-  const z0 = center[1] - hd, z1 = center[1] + hd;
-  const gateLen = 1.5;
-
-  // Four sides; the gate side is split into two segments leaving a gap.
-  const sides: Array<{ from: [number, number]; to: [number, number] }> = [];
-  const gapCenter: [number, number] =
-    gateSide === "east" ? [x1, center[1]] :
-    gateSide === "west" ? [x0, center[1]] :
-    gateSide === "north" ? [center[0], z1] : [center[0], z0];
-
-  const addSide = (a: [number, number], b: [number, number], axis: "x" | "z") => {
-    const [gapStart, gapEnd] = axis === "x"
-      ? [gapCenter[0] - gateLen / 2, gapCenter[0] + gateLen / 2]
-      : [gapCenter[1] - gateLen / 2, gapCenter[1] + gateLen / 2];
-    const key = axis === "x" ? 0 : 1;
-    const other = axis === "x" ? a[1] : a[0];
-    void other;
-    // split along the moving axis
-    const lo = Math.min(a[key], b[key]), hi = Math.max(a[key], b[key]);
-    if (gapStart > lo && gapEnd < hi) {
-      sides.push({
-        from: axis === "x" ? [lo, other] : [other, lo],
-        to: axis === "x" ? [gapStart, other] : [other, gapStart],
-      });
-      sides.push({
-        from: axis === "x" ? [gapEnd, other] : [other, gapEnd],
-        to: axis === "x" ? [hi, other] : [other, hi],
-      });
-    } else {
-      sides.push({ from: a, to: b });
-    }
-  };
-
-  addSide([x0, z0], [x1, z0], "x"); // south
-  addSide([x0, z1], [x1, z1], "x"); // north
-  addSide([x0, z0], [x0, z1], "z"); // west
-  addSide([x1, z0], [x1, z1], "z"); // east (gate here)
-
-  // Gate wings at the gap.
-  const gateRotation = gateSide === "east" ? 0 : gateSide === "west" ? Math.PI : gateSide === "north" ? Math.PI / 2 : -Math.PI / 2;
-  return {
-    zone,
-    fences: sides,
-    gate: { position: gapCenter, rotation: gateRotation },
-  };
 }

@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { mulberry32 } from "./GoatModel";
 import { useAvailableModels } from "./models";
 import { GltfModel } from "./GltfModel";
+import { FenceLine } from "./FenceLine";
 
 /**
  * Procedural environment: gentle terrain, barn with roof details, feeding
@@ -185,48 +186,13 @@ export function FarmEnvironment() {
         </mesh>
       </group>
 
-      {/* Outer fence: posts on all four sides + continuous horizontal rails.
+      {/* Outer fence: one FenceLine per side, closed rectangle (±18 × ±12).
           Paddock enlarged so the 30-goat grid (±8.5 × ±5.5) fits comfortably
-          inside. Corners get slightly taller corner posts. */}
-      {useMemo(() => {
-        const W = 36, D = 24;
-        const elems: React.ReactNode[] = [];
-        const RAIL_YS = [0.75, 0.4];
-        // Posts along front/back (X axis), then left/right (Z axis).
-        const postRows: Array<{ fixed: number; axis: "x" | "z"; count: number }> = [
-          { fixed: -D / 2, axis: "x", count: 15 },
-          { fixed: D / 2, axis: "x", count: 15 },
-          { fixed: -W / 2, axis: "z", count: 11 },
-          { fixed: W / 2, axis: "z", count: 11 },
-        ];
-        for (const row of postRows) {
-          for (let i = 0; i < row.count; i++) {
-            const t = row.count === 1 ? 0 : i / (row.count - 1);
-            const span = row.axis === "x" ? W : D;
-            const along = -span / 2 + t * span;
-            const px = row.axis === "x" ? along : row.fixed;
-            const pz = row.axis === "x" ? row.fixed : along;
-            elems.push(
-              <mesh key={`p${row.axis}${row.fixed}-${i}`} position={[px, 0.55, pz]} castShadow>
-                <boxGeometry args={[0.14, 1.1, 0.14]} />
-                <meshStandardMaterial color="#8a6a48" roughness={0.95} />
-              </mesh>
-            );
-          }
-        }
-        // Continuous rails: full-length boxes, no gaps.
-        for (const y of RAIL_YS) {
-          elems.push(
-            <group key={`rails${y}`}>
-              <mesh position={[0, y, -D / 2]}><boxGeometry args={[W, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
-              <mesh position={[0, y, D / 2]}><boxGeometry args={[W, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
-              <mesh position={[-W / 2, y, 0]}><boxGeometry args={[0.06, 0.09, D]} /><meshStandardMaterial color="#a08050" /></mesh>
-              <mesh position={[W / 2, y, 0]}><boxGeometry args={[0.06, 0.09, D]} /><meshStandardMaterial color="#a08050" /></mesh>
-            </group>
-          );
-        }
-        return elems;
-      }, [])}
+          inside. */}
+      <FenceLine start={{ x: -18, z: -12 }} end={{ x: 18, z: -12 }} postSpacing={2.57} />
+      <FenceLine start={{ x: 18, z: 12 }} end={{ x: -18, z: 12 }} postSpacing={2.57} />
+      <FenceLine start={{ x: -18, z: 12 }} end={{ x: -18, z: -12 }} postSpacing={2.57} />
+      <FenceLine start={{ x: 18, z: -12 }} end={{ x: 18, z: 12 }} postSpacing={2.57} />
 
       {/* Grass tufts */}
       {grass.map((g, i) => (

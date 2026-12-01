@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import FarmTab from "./tabs/FarmTab";
 import VaultTab from "./tabs/VaultTab";
@@ -38,6 +38,7 @@ function PublicOnly({ children }: { children: React.ReactNode }) {
 
 function MainApp() {
   const location = useLocation();
+  const navigate = useNavigate();
   const tab: Tab = location.pathname === "/vault" ? "vault" : location.pathname === "/insights" ? "insights" : "farm";
   const [summary, setSummary] = useState<FarmSummary | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -68,6 +69,8 @@ function MainApp() {
   const changeTab = (next: Tab) => {
     prevTab.current = tab;
     setRefreshKey((k) => k + 1);
+    // Router navigation (pushState alone doesn't re-render React Router).
+    navigate(next === "farm" ? "/" : `/${next}`);
     return next;
   };
 
@@ -79,7 +82,7 @@ function MainApp() {
           className="farm-holder"
           style={{ position: "absolute", inset: 0, display: tab === "farm" ? "block" : "none" }}
         >
-          <FarmTab summary={summary} refreshKey={refreshKey} onOpenInsights={() => window.history.pushState({}, "", "/insights")} />
+          <FarmTab summary={summary} refreshKey={refreshKey} onOpenInsights={() => navigate("/insights")} />
         </div>
 
         <AnimatePresence initial={false} mode="wait">
@@ -97,7 +100,7 @@ function MainApp() {
       </main>
       <FloatingNavigation
         tab={tab}
-        onChange={(t) => { const n = changeTab(t); window.history.pushState({}, "", n === "farm" ? "/" : `/${n}`); }}
+        onChange={(t) => changeTab(t)}
       />
     </div>
   );

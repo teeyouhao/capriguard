@@ -42,11 +42,10 @@ function Scene({ goats, selectedId, onSelectGoat, onOpenSupervisor, now, weather
   const flags = useMemo(() => computeFlags(goats), [goats]);
   const layoutFor = useCallback((g: Goat) => zoneLayout(g, zoneIndexOf.get(g.goat_id) ?? 0), [zoneIndexOf]);
   const penCounts = useMemo(() => {
-    const c = { sick: 0, critical: 0 };
+    const c: Record<string, number> = { healthy: 0, sick: 0, critical: 0 };
     for (const g of goats) {
       const z = getGoatZone(g);
-      if (z === "sick") c.sick += 1;
-      if (z === "critical") c.critical += 1;
+      if (z in c) c[z] += 1;
     }
     return c;
   }, [goats]);

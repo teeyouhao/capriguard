@@ -67,7 +67,8 @@ export function zoneLayout(goat: { goat_id: string; presence_status: string; hea
   let position: [number, number, number];
   if (zone === "outside") {
     // Virtual representation only — NOT a detected location.
-    position = [15.5 + rnd() * 3, 0, 2 + rnd() * 5];
+    // Clearly OUTSIDE the enlarged fence (paddock is ±18 × ±12).
+    position = [22 + rnd() * 3.5, 0, 3 + rnd() * 7];
   } else if (zone === "healthy") {
     position = healthyZonePosition(goat.goat_id, zoneIndex, 25);
   } else {

@@ -85,7 +85,7 @@ function ZoneSign({ zone }: { zone: FarmZoneDefinition }) {
       </mesh>
       <mesh>
         <planeGeometry args={[2.1, 0.56]} />
-        <meshBasicMaterial color="#101720" transparent opacity={0.85} />
+        <meshBasicMaterial color="#ffffff" transparent opacity={0.85} />
       </mesh>
       {/* Rail (non-colour cue) */}
       <mesh position={[-0.98, 0, 0.005]}>
@@ -104,20 +104,20 @@ function ZoneSign({ zone }: { zone: FarmZoneDefinition }) {
           <meshBasicMaterial color={zone.color} />
         </mesh>
       )}
-      <Text position={[-0.52, 0.1, 0.01]} fontSize={0.19} color="#e7edf5" anchorX="left" outlineWidth={0.008} outlineColor="#101720">
+      <Text position={[-0.52, 0.1, 0.01]} fontSize={0.19} color="#1c2733" anchorX="left" outlineWidth={0.008} outlineColor="#ffffff">
         {zone.label}
       </Text>
-      <Text position={[-0.52, -0.14, 0.01]} fontSize={0.14} color={zone.color} anchorX="left" outlineWidth={0.006} outlineColor="#101720">
+      <Text position={[-0.52, -0.14, 0.01]} fontSize={0.14} color={zone.color} anchorX="left" outlineWidth={0.006} outlineColor="#ffffff">
         {zone.id === "critical" ? "Isolation" : "Observation pen"}
       </Text>
     </group>
   );
 }
 
-/** Subtle ground boundary tint inside the pen — restrained, not bright. */
+/** Ground tint per zone. Healthy is a light green wash; sick/critical subtle. */
 function ZoneGroundMarker({ zone }: { zone: FarmZoneDefinition }) {
-  const color = zone.id === "critical" ? "#ff5d5d" : "#f5b84b";
-  const opacity = zone.id === "critical" ? 0.1 : 0.08;
+  const color = zone.id === "critical" ? "#ff5d5d" : zone.id === "sick" ? "#f5b84b" : "#1ea95f";
+  const opacity = zone.id === "critical" ? 0.1 : zone.id === "sick" ? 0.08 : 0.05;
   return (
     <group position={[zone.center[0], 0.03, zone.center[1]]}>
       <mesh rotation={[-Math.PI / 2, 0, 0]}>
@@ -142,18 +142,19 @@ function ZoneGroundMarker({ zone }: { zone: FarmZoneDefinition }) {
   );
 }
 
-/** All internal status pens. Counts passed in from live data. */
+/** All internal status zones (incl. the fenced Healthy Herd Area). */
 export function FarmStatusZones({ counts }: { counts: Record<string, number> }) {
   const pens = useMemo(() => ZONE_DEFS.map((zone) => buildPen(zone)), []);
   return (
     <group>
       {pens.map(({ zone, fences, gate }) => (
         <group key={zone.id}>
-          <ZoneGroundMarker zone={zone} />
+          {/* The big healthy area gets only a sign, light outline and fence — no heavy tint overlay */}
+          {zone.id !== "healthy" && <ZoneGroundMarker zone={zone} />}
           {fences.map((f, i) => <FenceSegment key={i} from={f.from} to={f.to} />)}
           <PenGate zone={zone} position={gate.position} rotation={gate.rotation} />
           <ZoneSign zone={zone} />
-          <PenCountText zone={zone} count={counts[zone.id]} />
+          <PenCountText zone={zone} count={counts[zone.id] ?? 0} />
         </group>
       ))}
     </group>
@@ -168,7 +169,7 @@ function PenCountText({ zone, count }: { zone: FarmZoneDefinition; count: number
       color={zone.color}
       anchorX="center"
       outlineWidth={0.01}
-      outlineColor="#101720"
+      outlineColor="#ffffff"
     >
       {`${zone.label} · ${count}`}
     </Text>

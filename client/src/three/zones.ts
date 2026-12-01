@@ -22,34 +22,47 @@ export interface FarmZoneDefinition {
 }
 
 /**
- * Internal pens along the west side of the enclosure, gates facing the
- * central path (east). The rest of the enclosure is the Healthy Herd Area.
+ * Internal pens on the west side of the (now 36×24) enclosure, gates facing
+ * the central path (east), plus the fenced Healthy Herd Area covering the
+ * east side. The healthy-area fence keeps the herd visually separated from
+ * the pens while sharing the same fence language.
  */
 export const ZONE_DEFS: FarmZoneDefinition[] = [
   {
     id: "sick",
     label: "Observation",
-    center: [-7.6, 4.6],
-    width: 6.2,
-    depth: 6.4,
-    capacity: 8,
+    center: [-11, 6.5],
+    width: 9.4,
+    depth: 9.6,
+    capacity: 10,
     gateSide: "east",
     color: "#f5b84b",
   },
   {
     id: "critical",
     label: "Critical Isolation",
-    center: [-7.6, -3.6],
-    width: 6.2,
-    depth: 6.4,
-    capacity: 6,
+    center: [-11, -5.5],
+    width: 9.4,
+    depth: 9.6,
+    capacity: 8,
     gateSide: "east",
     color: "#ff5d5d",
+  },
+  {
+    id: "healthy",
+    label: "Healthy Herd",
+    // East half of the enclosure, inside the outer fence.
+    center: [6.5, 0],
+    width: 19,
+    depth: 20,
+    capacity: 30,
+    gateSide: "west",
+    color: "#1ea95f",
   },
 ];
 
 /** Outer-fence half-extents (keep in sync with FarmEnvironment). */
-export const OUTER_BOUNDS = { halfW: 12, halfD: 8 };
+export const OUTER_BOUNDS = { halfW: 18, halfD: 12 };
 
 /** Health placement: presence drives "outside", health drives the pen. */
 export function getGoatZone(goat: { presence_status: string; health_status: string }): GoatZone {
@@ -113,14 +126,18 @@ function clampToZone(v: number, center: number, half: number): number {
 }
 
 /**
- * Natural (non-rigid) distribution for healthy goats in the main herd area.
- * Deterministic per goat; keeps margin from the outer fence and both pens.
+ * Natural (non-rigid) distribution for healthy goats inside the fenced
+ * Healthy Herd Area. Deterministic per goat; keeps margin from the fence.
  */
 export function healthyZonePosition(goatId: string, index: number, total: number): [number, number, number] {
   const rnd = mulberry32(hashGoatId(goatId) + 101);
-  // Occupied band: east of the pens (pens occupy x < -5), inside outer fence.
-  const minX = -3.8, maxX = 10.2, minZ = -6.4, maxZ = 6.4;
-  const cols = Math.max(4, Math.ceil(total / 4));
+  const def = zoneDefFor("healthy")!;
+  const margin = 1.6;
+  const minX = def.center[0] - def.width / 2 + margin;
+  const maxX = def.center[0] + def.width / 2 - margin;
+  const minZ = def.center[1] - def.depth / 2 + margin;
+  const maxZ = def.center[1] + def.depth / 2 - margin;
+  const cols = Math.max(5, Math.ceil(total / 4));
   const gx = index % cols;
   const gz = Math.floor(index / cols);
   const cellW = (maxX - minX) / cols;
@@ -128,8 +145,8 @@ export function healthyZonePosition(goatId: string, index: number, total: number
   const x = minX + gx * cellW + (rnd() - 0.5) * cellW * 0.7 + cellW / 2;
   const z = minZ + gz * cellD + (rnd() - 0.5) * cellD * 0.7 + cellD / 2;
   return [
-    Math.min(maxX - 0.8, Math.max(minX + 0.8, x)),
+    Math.min(maxX - 0.5, Math.max(minX + 0.5, x)),
     0,
-    Math.min(maxZ - 0.8, Math.max(minZ + 0.8, z)),
+    Math.min(maxZ - 0.5, Math.max(minZ + 0.5, z)),
   ];
 }

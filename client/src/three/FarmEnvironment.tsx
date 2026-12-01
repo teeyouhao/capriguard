@@ -17,9 +17,9 @@ export function FarmEnvironment() {
   // Grass tufts: deterministic scatter inside the enclosure.
   const grass = useMemo(() => {
     const rnd = mulberry32(42);
-    return Array.from({ length: 90 }, () => ({
-      x: (rnd() - 0.5) * 14,
-      z: (rnd() - 0.5) * 10,
+    return Array.from({ length: 400 }, () => ({
+      x: (rnd() - 0.5) * 132,
+      z: (rnd() - 0.5) * 102,
       s: 0.6 + rnd() * 0.8,
       r: rnd() * Math.PI,
     }));
@@ -39,7 +39,7 @@ export function FarmEnvironment() {
 
   // Terrain: subdivided plane with gentle deterministic hills.
   const terrainGeometry = useMemo(() => {
-    const geo = new THREE.PlaneGeometry(44, 34, 44, 34);
+    const geo = new THREE.PlaneGeometry(140, 110, 100, 80);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const rnd = mulberry32(7);
     const heights = Array.from({ length: 5 }, () => rnd() * Math.PI * 2);
@@ -50,7 +50,7 @@ export function FarmEnvironment() {
         h += Math.sin(x * (0.12 + k * 0.05) + p) * Math.cos(y * (0.1 + k * 0.04) + p) * (0.22 - k * 0.03);
       });
       // Flatten the enclosure area so animals sit level.
-      const inside = Math.abs(x) < 9.5 && Math.abs(y) < 7.5;
+      const inside = Math.abs(x) < 13 && Math.abs(y) < 9;
       if (inside) h *= 0.15;
       pos.setZ(i, h);
     }
@@ -60,15 +60,15 @@ export function FarmEnvironment() {
 
   return (
     <group>
-      {/* Terrain */}
+      {/* Terrain: very large so grass always reaches the screen edge. */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <primitive object={terrainGeometry} attach="geometry" />
-        <meshStandardMaterial color="#5a7a4a" roughness={1} />
+        <meshStandardMaterial color="#6f9a52" roughness={1} />
       </mesh>
       {/* Paddock dirt patch inside the fence */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
-        <circleGeometry args={[11.5, 44]} />
-        <meshStandardMaterial color="#7a6a4a" roughness={1} />
+        <circleGeometry args={[16.5, 48]} />
+        <meshStandardMaterial color="#a5905e" roughness={1} />
       </mesh>
 
       {/* Barn: Blender GLB if present, else procedural. GLB slot becomes
@@ -187,7 +187,7 @@ export function FarmEnvironment() {
       {/* Fence: posts + two rails on all four sides. Paddock enlarged so the
           30-goat grid (±8.5 × ±5.5) fits comfortably inside. */}
       {useMemo(() => {
-        const W = 24, D = 16;
+        const W = 36, D = 24;
         const elems: React.ReactNode[] = [];
         const rails: Array<[number, number, number]> = [];
         for (let i = 0; i <= 14; i++) {
@@ -217,20 +217,20 @@ export function FarmEnvironment() {
         return elems;
       }, [])}
       {/* Horizontal rails along all four sides */}
-      <mesh position={[0, 0.75, -8]}><boxGeometry args={[24, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
-      <mesh position={[0, 0.4, -8]}><boxGeometry args={[24, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
-      <mesh position={[0, 0.75, 8]}><boxGeometry args={[24, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
-      <mesh position={[0, 0.4, 8]}><boxGeometry args={[24, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
-      <mesh position={[-12, 0.75, 0]}><boxGeometry args={[0.06, 0.09, 16]} /><meshStandardMaterial color="#a08050" /></mesh>
-      <mesh position={[-12, 0.4, 0]}><boxGeometry args={[0.06, 0.09, 16]} /><meshStandardMaterial color="#a08050" /></mesh>
-      <mesh position={[12, 0.75, 0]}><boxGeometry args={[0.06, 0.09, 16]} /><meshStandardMaterial color="#a08050" /></mesh>
-      <mesh position={[12, 0.4, 0]}><boxGeometry args={[0.06, 0.09, 16]} /><meshStandardMaterial color="#a08050" /></mesh>
+      <mesh position={[0, 0.75, -12]}><boxGeometry args={[36, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
+      <mesh position={[0, 0.4, -12]}><boxGeometry args={[36, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
+      <mesh position={[0, 0.75, 12]}><boxGeometry args={[36, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
+      <mesh position={[0, 0.4, 12]}><boxGeometry args={[36, 0.09, 0.06]} /><meshStandardMaterial color="#a08050" /></mesh>
+      <mesh position={[-18, 0.75, 0]}><boxGeometry args={[0.06, 0.09, 24]} /><meshStandardMaterial color="#a08050" /></mesh>
+      <mesh position={[-18, 0.4, 0]}><boxGeometry args={[0.06, 0.09, 24]} /><meshStandardMaterial color="#a08050" /></mesh>
+      <mesh position={[18, 0.75, 0]}><boxGeometry args={[0.06, 0.09, 24]} /><meshStandardMaterial color="#a08050" /></mesh>
+      <mesh position={[18, 0.4, 0]}><boxGeometry args={[0.06, 0.09, 24]} /><meshStandardMaterial color="#a08050" /></mesh>
 
       {/* Grass tufts */}
       {grass.map((g, i) => (
         <mesh key={i} position={[g.x, 0.08, g.z]} rotation={[0, g.r, 0]} scale={g.s}>
           <coneGeometry args={[0.08, 0.22, 5]} />
-          <meshStandardMaterial color="#6a8a4a" roughness={1} />
+          <meshStandardMaterial color="#7fb35a" roughness={1} />
         </mesh>
       ))}
 
@@ -243,11 +243,11 @@ export function FarmEnvironment() {
           </mesh>
           <mesh position={[0, 2.6, 0]} castShadow>
             <sphereGeometry args={[1.15, 12, 10]} />
-            <meshStandardMaterial color="#3f6a38" roughness={1} />
+            <meshStandardMaterial color="#4d8a42" roughness={1} />
           </mesh>
           <mesh position={[0.5, 2.1, 0.3]}>
             <sphereGeometry args={[0.7, 10, 8]} />
-            <meshStandardMaterial color="#4a7a40" roughness={1} />
+            <meshStandardMaterial color="#5a9a4e" roughness={1} />
           </mesh>
         </group>
       ))}

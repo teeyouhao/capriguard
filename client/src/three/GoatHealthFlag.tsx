@@ -49,7 +49,7 @@ export function GoatHealthFlag({ goatId, status, condition, confidence, position
       {/* Banner plate */}
       <mesh position={[0, 0.08, 0]}>
         <planeGeometry args={[1.5, 0.44]} />
-        <meshBasicMaterial color="#101720" transparent opacity={highlighted ? 0.95 : 0.82} />
+        <meshBasicMaterial color="#ffffff" transparent opacity={highlighted ? 0.95 : 0.82} />
       </mesh>
       {/* Severity rail (non-colour cue: rail + icon + text) */}
       <mesh position={[-0.68, 0.08, 0.002]}>
@@ -68,10 +68,10 @@ export function GoatHealthFlag({ goatId, status, condition, confidence, position
           <meshBasicMaterial color={color} />
         </mesh>
       )}
-      <Text position={[-0.42, 0.18, 0.01]} fontSize={0.14} color="#e7edf5" anchorX="left" outlineWidth={0.008} outlineColor="#101720">
+      <Text position={[-0.42, 0.18, 0.01]} fontSize={0.14} color="#1c2733" anchorX="left" outlineWidth={0.008} outlineColor="#ffffff">
         {goatId}
       </Text>
-      <Text position={[-0.42, 0.0, 0.01]} fontSize={0.11} color={color} anchorX="left" outlineWidth={0.006} outlineColor="#101720">
+      <Text position={[-0.42, 0.0, 0.01]} fontSize={0.11} color={color} anchorX="left" outlineWidth={0.006} outlineColor="#ffffff">
         {label}
       </Text>
     </group>

@@ -103,13 +103,14 @@ export class AuthService {
   }
 }
 
-/** Role permission helpers — enforced on the backend. */
+/** Role permission helpers — enforced on the backend.
+ *  Supervisor has full owner-level access by product decision; viewer is read-only. */
 export function canEditGoat(role: UserRole): boolean {
-  return role === "owner";
+  return role === "owner" || role === "supervisor";
 }
 
 export function canOverrideHealth(role: UserRole): boolean {
-  return role === "owner";
+  return role === "owner" || role === "supervisor";
 }
 
 export function canAcknowledgeAlerts(role: UserRole): boolean {

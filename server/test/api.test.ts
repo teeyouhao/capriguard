@@ -228,12 +228,13 @@ describe("vault editing", () => {
     expect(res.status).toBe(409);
     expect(res.json.error).toMatch(/RFID/i);
   });
-  it("owner can register a new goat; duplicate RFID rejected; supervisor forbidden", async () => {
+  it("supervisor and owner can register a new goat; duplicate RFID rejected; viewer forbidden", async () => {
     const ownerCookie = await login("owner", "owner-password-1");
     const supCookie = await login("supervisor", "supervisor-password-1");
-    const sup = await api("POST", "/api/goats", { name: "Nope", breed: "B", sex: "Female", age_months: 1, tag_id: "RFID-9001" }, supCookie);
-    expect(sup.status).toBe(403);
-    const created = await api("POST", "/api/goats", { name: "Goat 31", breed: "Jamnapari", sex: "Female", age_months: 10, tag_id: "RFID-9001" }, ownerCookie);
+    const viewerCookie = await login("viewer", "viewer-password-1");
+    const viewer = await api("POST", "/api/goats", { name: "Nope", breed: "B", sex: "Female", age_months: 1, tag_id: "RFID-9001" }, viewerCookie);
+    expect(viewer.status).toBe(403);
+    const created = await api("POST", "/api/goats", { name: "Goat 31", breed: "Jamnapari", sex: "Female", age_months: 10, tag_id: "RFID-9001" }, supCookie);
     expect(created.status).toBe(201);
     expect(created.json.goat_id).toBe("G031");
     const dup = await api("POST", "/api/goats", { name: "Dup", breed: "B", sex: "Male", age_months: 2, tag_id: "RFID-9001" }, ownerCookie);
@@ -248,13 +249,19 @@ describe("vault editing", () => {
     const nf = (await api("GET", "/api/goats/G031", undefined, cookie)).status;
     expect(nf).toBe(404);
   });
-  it("supervisor role cannot edit goat identity (403)", async () => {
-    const cookie = await login("supervisor", "supervisor-password-1");
+  it("viewer role cannot edit goat identity (403); supervisor can", async () => {
+    const viewerCookie = await login("viewer", "viewer-password-1");
     const goat = (await api("GET", "/api/goats/G003")).json.goat;
     const res = await api("PATCH", "/api/goats/G003", {
-      version: goat.version, name: "Nope", reason: "supervisors cannot edit identity",
-    }, cookie);
+      version: goat.version, name: "Nope", reason: "viewers cannot edit identity",
+    }, viewerCookie);
     expect(res.status).toBe(403);
+    const supCookie = await login("supervisor", "supervisor-password-1");
+    const fresh = (await api("GET", "/api/goats/G003")).json.goat;
+    const ok = await api("PATCH", "/api/goats/G003", {
+      version: fresh.version, age_months: fresh.age_months + 1, reason: "supervisor edit permitted",
+    }, supCookie);
+    expect(ok.status).toBe(200);
   });
   it("health override requires a reason and changes effective status; clearing restores model status", async () => {
     const cookie = await login("owner", "owner-password-1");

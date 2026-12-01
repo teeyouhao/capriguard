@@ -55,7 +55,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }
 
-  const canEditGoat = user?.role === "owner";
+  // Supervisor has full owner-level access by product decision; viewer is read-only.
+  const canEditGoat = user?.role === "owner" || user?.role === "supervisor";
   const canAcknowledge = user?.role === "owner" || user?.role === "supervisor";
 
   return (

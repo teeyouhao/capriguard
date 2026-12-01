@@ -12,20 +12,13 @@ import { directionFor, pageVariants, prefersReducedMotion } from "./motion/token
 
 /** Blocks the app (including the 3D farm) until authenticated. */
 function RequireAuth({ children }: { children: React.ReactNode }) {
-  const { user, loading, logout } = useAuth();
+  const { user, loading } = useAuth();
   const location = useLocation();
   if (loading) {
     return <div className="login-page"><div className="login-card"><p className="loading">Checking session…</p></div></div>;
   }
   if (!user) return <Navigate to="/login" replace />;
-  return (
-    <>
-      <button className="logout-btn act" onClick={() => logout()} aria-label="Sign out" title={`Sign out (${user.username})`}>
-        Sign out
-      </button>
-      {children}
-    </>
-  );
+  return <>{children}</>;
 }
 
 /** Redirects authenticated users away from /login. */

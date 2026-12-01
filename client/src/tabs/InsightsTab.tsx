@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { apiGet, apiPost, apiPatch, type ActionItem, type Alert, type FarmSummary } from "../api";
+import { useAuth } from "../auth/AuthContext";
 import { RevealOnce } from "../motion/components";
 import { motionTokens, prefersReducedMotion } from "../motion/tokens";
 
@@ -185,9 +186,20 @@ export default function InsightsTab({ summary, refreshKey, onDone }: {
   if (state === "error") return <div className="panel"><p className="error">Could not load insights.</p></div>;
 
   const reader = summary?.rfid_reader_status ?? "online";
+  const { user, logout } = useAuth();
 
   return (
     <div className="panel insights-panel">
+      {/* Sign out lives only on the Insights page, bottom-right */}
+      <button
+        className="logout-btn act"
+        style={{ top: "auto", bottom: 14 }}
+        onClick={() => logout()}
+        aria-label="Sign out"
+        title={`Sign out (${user?.username ?? ""})`}
+      >
+        Sign out
+      </button>
       {/* Compact header */}
       <div className="insights-header">
         <h1>Insights</h1>

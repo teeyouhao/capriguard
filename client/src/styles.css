@@ -116,7 +116,7 @@ body {
 }
 
 /* ---------- Panels & layout ---------- */
-.panel { position: absolute; inset: 0 0 var(--nav-space) 0; overflow-y: auto; padding: 16px; }
+.panel { position: absolute; inset: 0 0 var(--nav-space) 0; overflow-y: auto; overflow-x: hidden; padding: 16px; }
 .panel.canvas-panel { inset: 0; overflow: hidden; padding: 0; }
 
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
@@ -290,7 +290,8 @@ button.act:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px;
 
 /* ---------- Drawer ---------- */
 .drawer {
-  position: absolute;
+  /* Fixed to the viewport's right edge so page scroll can never displace it. */
+  position: fixed;
   top: 0; right: 0; bottom: 0;
   width: 400px;
   max-width: 92vw;
@@ -298,8 +299,8 @@ button.act:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px;
   border-left: 1px solid var(--border);
   padding: 18px;
   overflow-y: auto;
-  z-index: 40;
-  box-shadow: -12px 0 40px rgba(0, 0, 0, 0.45);
+  z-index: 200;
+  box-shadow: -12px 0 40px rgba(0, 0, 0, 0.25);
 }
 .drawer h2 { margin: 0 44px 4px 0; font-size: 19px; }
 .drawer .close {

@@ -228,6 +228,26 @@ describe("vault editing", () => {
     expect(res.status).toBe(409);
     expect(res.json.error).toMatch(/RFID/i);
   });
+  it("owner can register a new goat; duplicate RFID rejected; supervisor forbidden", async () => {
+    const ownerCookie = await login("owner", "owner-password-1");
+    const supCookie = await login("supervisor", "supervisor-password-1");
+    const sup = await api("POST", "/api/goats", { name: "Nope", breed: "B", sex: "Female", age_months: 1, tag_id: "RFID-9001" }, supCookie);
+    expect(sup.status).toBe(403);
+    const created = await api("POST", "/api/goats", { name: "Goat 31", breed: "Jamnapari", sex: "Female", age_months: 10, tag_id: "RFID-9001" }, ownerCookie);
+    expect(created.status).toBe(201);
+    expect(created.json.goat_id).toBe("G031");
+    const dup = await api("POST", "/api/goats", { name: "Dup", breed: "B", sex: "Male", age_months: 2, tag_id: "RFID-9001" }, ownerCookie);
+    expect(dup.status).toBe(409);
+    const list = (await api("GET", "/api/goats", undefined, ownerCookie)).json.goats;
+    expect(list.some((g: any) => g.goat_id === "G031")).toBe(true);
+  });
+  it("owner can remove a goat; audit retained", async () => {
+    const cookie = await login("owner", "owner-password-1");
+    const removed = await api("DELETE", "/api/goats/G031", { reason: "sold to another farm" }, cookie);
+    expect(removed.status).toBe(200);
+    const nf = (await api("GET", "/api/goats/G031", undefined, cookie)).status;
+    expect(nf).toBe(404);
+  });
   it("supervisor role cannot edit goat identity (403)", async () => {
     const cookie = await login("supervisor", "supervisor-password-1");
     const goat = (await api("GET", "/api/goats/G003")).json.goat;

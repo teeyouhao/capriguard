@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "framer-motion";
-import { apiGet, type Alert, type ActionItem, type Goat, type ProofOfLifeRecord, type ScanEvent } from "../api";
+import { AnimatePresence, motion } from "framer-motion";
+import { apiGet, apiPost, apiDelete, type Alert, type ActionItem, type Goat, type ProofOfLifeRecord, type ScanEvent } from "../api";
+import { useAuth } from "../auth/AuthContext";
 import { statusColor, Badge, timeSince } from "../components/ui";
 import { GoatProfile as GoatProfileDrawer } from "../components/GoatProfileDrawer";
 import { RevealOnce } from "../motion/components";
@@ -30,12 +31,50 @@ export default function VaultTab({ refreshKey }: { refreshKey: number }) {
   const [condition, setCondition] = useState("");
   const [sort, setSort] = useState("severity");
   const [selected, setSelected] = useState<string | null>(null);
+  const { user, canEditGoat } = useAuth();
+  const [regOpen, setRegOpen] = useState(false);
+  const [reg, setReg] = useState({ name: "", breed: "", sex: "Female", age_months: 12, tag_id: "" });
+  const [regBusy, setRegBusy] = useState(false);
+  const [toast, setToast] = useState<{ msg: string; fail?: boolean } | null>(null);
 
   useEffect(() => {
     apiGet<{ goats: Goat[] }>("/goats")
       .then((d) => { setGoats(d.goats); setState("ready"); })
       .catch(() => setState("error"));
   }, [refreshKey]);
+
+  async function registerGoat() {
+    if (!reg.name || !reg.breed || !reg.tag_id) {
+      setToast({ msg: "Name, breed and RFID tag are required", fail: true });
+      return;
+    }
+    setRegBusy(true);
+    try {
+      await apiPost("/goats", reg);
+      setToast({ msg: `Goat registered` });
+      setRegOpen(false);
+      setReg({ name: "", breed: "", sex: "Female", age_months: 12, tag_id: "" });
+      setRefreshLocal((k) => k + 1);
+    } catch (err) {
+      const msg = err instanceof Error && err.message.includes("409") ? "RFID tag already assigned" : "Registration failed";
+      setToast({ msg, fail: true });
+    }
+    setRegBusy(false);
+  }
+
+  async function removeGoat(goatId: string) {
+    const reason = window.prompt(`Reason for removing ${goatId} (required). Prefer lifecycle=sold/transferred for normal sales:`);
+    if (!reason || reason.trim().length < 3) return;
+    if (!window.confirm(`Permanently remove ${goatId} from the herd list? History is retained.`)) return;
+    try {
+      await apiDelete(`/goats/${goatId}`, { reason: reason.trim() });
+      setToast({ msg: `${goatId} removed` });
+      setSelected(null);
+      setRefreshLocal((k) => k + 1);
+    } catch {
+      setToast({ msg: "Removal failed", fail: true });
+    }
+  }
 
   const filtered = useMemo(() => {
     let list = goats;
@@ -111,6 +150,7 @@ export default function VaultTab({ refreshKey }: { refreshKey: number }) {
           <option value="last_scan">Sort: last scan</option>
         </select>
         <button className="act" onClick={exportCsv}>Export CSV</button>
+        {canEditGoat && <button className="act primary" onClick={() => setRegOpen(true)}>+ Register goat</button>}
         <span className="count-chip" aria-live="polite">{filtered.length} of {goats.length} goats</span>
       </div>
 
@@ -127,78 +167,74 @@ export default function VaultTab({ refreshKey }: { refreshKey: number }) {
               {g.suspected_condition !== "none" && <Badge tone="amber">{g.suspected_condition.replace("_", " ")}</Badge>}
             </div>
             <div className="sub" style={{ marginTop: 8 }}>Last Scan: {timeSince(g.last_scan_time)}</div>
+            {canEditGoat && (
+              <div className="row-actions">
+                <button className="act danger" onClick={(e) => { e.stopPropagation(); removeGoat(g.goat_id); }}
+                  title="Remove from herd (audited; history retained)">Remove</button>
+              </div>
+            )}
           </div>
           </RevealOnce>
         ))}
       </div>
 
       {selected && <GoatProfileDrawer goatId={selected} onClose={() => setSelected(null)} onEdited={() => setRefreshLocal((k) => k + 1)} />}
-    </div>
-  );
-}
 
-function GoatProfile({ goatId, onClose }: { goatId: string; onClose: () => void }) {
-  const [hist, setHist] = useState<History | null>(null);
-
-  useEffect(() => {
-    apiGet<History>(`/goats/${goatId}/history?limit=50`).then(setHist).catch(() => setHist(null));
-  }, [goatId]);
-
-  return (
-    <div className="drawer" style={{ width: 460 }}>
-      <button className="close" onClick={onClose} aria-label="Close">×</button>
-      {!hist && <p className="loading">Loading history…</p>}
-      {hist && (
-        <>
-          <h2>{hist.goat.goat_id} — {hist.goat.name}</h2>
-          <div style={{ display: "flex", gap: 6 }}>
-            <Badge tone={statusColor(hist.goat)}>{hist.goat.presence_status}</Badge>
-            <Badge tone={statusColor(hist.goat)}>{hist.goat.health_status}</Badge>
-          </div>
-
-          <div className="section-title">Temperature trend</div>
-          <TempTrend scans={hist.scans} />
-
-          <div className="section-title">Scan timeline</div>
-          {hist.scans.slice(0, 10).map((s) => (
-            <div key={s.scan_id} className="alert-row">
-              <strong>{new Date(s.time_scan).toLocaleString()}</strong>
-              <div className="meta">{s.scan_id} · {s.scan_status} · {s.temperature_c != null ? `${s.temperature_c.toFixed(1)}°C` : "no IR"} · FAMACHA {s.famacha_score ?? "–"}</div>
-              <div className="meta">Health: {s.health_status}{s.suspected_condition !== "none" ? `, suspected ${s.suspected_condition.replace("_", " ")}` : ""}</div>
-              {s.confidence_scores && (
-                <div className="meta">
-                  {Object.entries(s.confidence_scores).map(([k, v]) => `${k.replace("_", " ")}: ${Math.round(v * 100)}%`).join(" · ")}
-                </div>
-              )}
-              {s.requires_review && <Badge tone="amber">requires review</Badge>}
+      {/* Register-goat modal (owner only) */}
+      <AnimatePresence>
+        {regOpen && (
+          <motion.div
+            className="drawer"
+            role="dialog"
+            aria-label="Register new goat"
+            initial={prefersReducedMotion() ? { opacity: 0 } : { x: 60, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={prefersReducedMotion() ? { opacity: 0 } : { x: 60, opacity: 0 }}
+            transition={motionTokens.spring.gentle}
+          >
+            <button className="close" onClick={() => setRegOpen(false)} aria-label="Close">×</button>
+            <h2>Register new goat</h2>
+            <p className="note">A goat ID is assigned automatically. New goats start healthy and present; the first RFID scan establishes Last Scan.</p>
+            <div className="toolbar" style={{ flexDirection: "column", alignItems: "stretch" }}>
+              <label>Name<input value={reg.name} onChange={(e) => setReg({ ...reg, name: e.target.value })} placeholder="e.g. Goat 31" /></label>
+              <label>Breed<input value={reg.breed} onChange={(e) => setReg({ ...reg, breed: e.target.value })} placeholder="e.g. Jamnapari" /></label>
+              <label>Sex
+                <select value={reg.sex} onChange={(e) => setReg({ ...reg, sex: e.target.value })}>
+                  <option value="Female">Female</option><option value="Male">Male</option>
+                </select>
+              </label>
+              <label>Age (months)
+                <input type="number" min={0} max={600} value={reg.age_months}
+                  onChange={(e) => setReg({ ...reg, age_months: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
+              </label>
+              <label>RFID tag (unique)
+                <input value={reg.tag_id} onChange={(e) => setReg({ ...reg, tag_id: e.target.value })} placeholder="e.g. RFID-0031" />
+              </label>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="act primary" onClick={registerGoat} disabled={regBusy}>Register</button>
+                <button className="act" onClick={() => setRegOpen(false)} disabled={regBusy}>Cancel</button>
+              </div>
             </div>
-          ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-          <div className="section-title">Proof-of-Life records</div>
-          <p className="note">Append-only, tamper-evident audit records (not blockchain).</p>
-          {hist.proof_of_life.slice(0, 8).map((p) => (
-            <div key={p.record_id} className="alert-row">
-              <div className="meta">{p.record_id} · {p.scan_id} · {new Date(p.timestamp).toLocaleString()} · {p.reader_id}</div>
-              <div className="meta" style={{ wordBreak: "break-all" }}>hash: {p.record_hash.slice(0, 24)}…</div>
-            </div>
-          ))}
-
-          <div className="section-title">Alerts &amp; actions</div>
-          {hist.alerts.map((a) => (
-            <div key={a.alert_id} className="alert-row">
-              <Badge tone={a.resolved ? "grey" : a.severity === "critical" ? "red" : "amber"}>{a.alert_type.toUpperCase()}</Badge>
-              <div className="meta">{a.message}</div>
-              <div className="meta">{a.acknowledged ? "acknowledged" : "unacknowledged"} · {a.resolved ? "resolved" : "open"}</div>
-            </div>
-          ))}
-          {hist.actions.map((a) => (
-            <div key={a.action_id} className="action-row">
-              <div className="meta">[{a.status}] {a.action} — {a.assigned_to}</div>
-            </div>
-          ))}
-          <p className="note">No image history is stored or displayed.</p>
-        </>
-      )}
+      {/* toast */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            className="toast"
+            role="status"
+            initial={prefersReducedMotion() ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0 }}
+            transition={motionTokens.spring.gentle}
+          >
+            <span>{toast.msg}</span>
+            <button className="act" onClick={() => setToast(null)}>Dismiss</button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { statusColor } from "../components/ui";
-import { getGoatZone, getStableZonePosition, healthyZonePosition, zoneDefFor } from "./zones";
+import { getGoatZone, getStableZonePosition, healthyZonePosition, zoneDefFor, ZONE_DEFS } from "./zones";
 
 const COLORS = { green: "#35c46f", amber: "#e9a13b", red: "#e5534b", grey: "#7d8694" };
 
@@ -91,6 +91,50 @@ function mulberrySeedFromId(id: string): number {
   return Math.abs(h);
 }
 
+/**
+ * Per-goat wander state: every goat periodically picks a random destination
+ * inside its zone pen and walks there, then pauses for a random interval.
+ * Positions start from the stable zone layout so nothing teleports on load;
+ * destinations are drawn from Math.random so the herd roams unpredictably.
+ */
+interface WanderState {
+  /** Current walking target (world XZ); null while paused. */
+  target: { x: number; z: number } | null;
+  /** Seconds until the next decision (pick destination or keep pausing). */
+  wait: number;
+  /** Facing angle, eased toward the walking direction. */
+  facing: number;
+}
+
+/** Zone walkable bounds (world XZ) for a goat's zone. */
+function zoneBounds(goat: GoatLike): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  const zone = getGoatZone(goat);
+  if (zone === "outside") return { minX: 20.5, maxX: 26, minZ: 2, maxZ: 11 };
+  const def = zoneDefFor(zone) ?? ZONE_DEFS[2];
+  const margin = 1.2;
+  return {
+    minX: def.center[0] - def.width / 2 + margin,
+    maxX: def.center[0] + def.width / 2 - margin,
+    minZ: def.center[1] - def.depth / 2 + margin,
+    maxZ: def.center[1] + def.depth / 2 - margin,
+  };
+}
+
+function pickWanderTarget(goat: GoatLike): { x: number; z: number } {
+  const b = zoneBounds(goat);
+  return {
+    x: b.minX + Math.random() * (b.maxX - b.minX),
+    z: b.minZ + Math.random() * (b.maxZ - b.minZ),
+  };
+}
+
+/**
+ * Live world XZ position per goat, updated every frame by GoatModel. The
+ * camera controller reads this so goat-focus flies to where the goat
+ * actually is while wandering, not its static layout spot.
+ */
+export const liveGoatPositions = new Map<string, { x: number; z: number }>();
+
 export type GoatLayout = ReturnType<typeof goatLayout>;
 
 export interface GoatLike {
@@ -126,10 +170,14 @@ export function GoatModel({ goat, index, selected, onClick, children, layout: la
   const tail = useRef<THREE.Group>(null);
   const statusHex = COLORS[statusColor(goat)];
   const grazing = goat.presence_status !== "missing";
+  // Wander state lives in a ref so frame updates never re-render React.
+  const wander = useRef<WanderState>({ target: null, wait: 1 + Math.random() * 4, facing: layout.rotationY });
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, delta) => {
     const t = clock.elapsedTime + index * 1.7;
     if (group.current) {
+      // Publish the live position for the camera-focus system.
+      liveGoatPositions.set(goat.goat_id, { x: group.current.position.x, z: group.current.position.z });
       // Idle sway + occasional head-lower grazing cycle.
       group.current.position.y = Math.sin(t * 1.2) * 0.02;
       if (head.current) {
@@ -139,9 +187,44 @@ export function GoatModel({ goat, index, selected, onClick, children, layout: la
       if (tail.current) {
         tail.current.rotation.z = Math.sin(t * 3.1) * 0.35;
       }
-      // Missing goat slowly paces outside the fence.
+      // Random wander: pick a destination, walk there, pause, repeat.
+      const w = wander.current;
+      w.wait -= delta;
+      if (w.wait <= 0) {
+        if (w.target) {
+          w.target = null;
+          w.wait = 2 + Math.random() * 6; // graze pause between strolls
+        } else {
+          w.target = pickWanderTarget(goat);
+          w.wait = 30; // safety timeout; cleared on arrival
+        }
+      }
+      if (w.target) {
+        const px = group.current.position.x, pz = group.current.position.z;
+        const dx = w.target.x - px, dz = w.target.z - pz;
+        const dist = Math.hypot(dx, dz);
+        const speed = 0.55;
+        if (dist < 0.08) {
+          w.target = null;
+          w.wait = 2 + Math.random() * 6;
+        } else {
+          const step = Math.min(dist, speed * delta);
+          group.current.position.x = px + (dx / dist) * step;
+          group.current.position.z = pz + (dz / dist) * step;
+          // Turn smoothly toward the walking direction.
+          const targetFacing = Math.atan2(dx, dz);
+          let diff = targetFacing - w.facing;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          w.facing += diff * Math.min(1, delta * 5);
+          group.current.rotation.y = w.facing;
+          // Bouncy walk cycle.
+          group.current.position.y = Math.abs(Math.sin(clock.elapsedTime * 6 + index)) * 0.05;
+        }
+      }
+      // Missing goat keeps its slow external pacing on top of wandering.
       if (goat.presence_status === "missing") {
-        group.current.position.x = layout.position[0] + Math.sin(clock.elapsedTime * 0.25 + index) * 0.6;
+        group.current.position.x += Math.sin(clock.elapsedTime * 0.25 + index) * 0.002;
       }
     }
   });

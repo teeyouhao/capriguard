@@ -8,7 +8,7 @@ import { SceneErrorBoundary } from "../components/SceneErrorBoundary";
 import { computeSkyState, DayNightSky, WeatherEffects, DriftingClouds, type Weather } from "../three/DayNightSky";
 import { NightLights } from "../three/NightLights";
 import { FarmEnvironment } from "../three/FarmEnvironment";
-import { GoatModel, zoneLayout } from "../three/GoatModel";
+import { GoatModel, zoneLayout, liveGoatPositions } from "../three/GoatModel";
 import { FarmStatusZones } from "../three/FarmStatusZones";
 import { getGoatZone } from "../three/zones";
 import { OwnerModel } from "../three/OwnerModel";
@@ -170,9 +170,16 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
     const goat = goats.find((g) => g.goat_id === id);
     if (goat && !muted) playGoatSound(moodForGoat(goat));
     if (goat) {
+      // Fly to the goat's LIVE position (it wanders); fall back to the
+      // stable layout spot if it hasn't moved yet.
+      const live = liveGoatPositions.get(id);
+      const fallback = zoneLayout(goat, zoneIndexOf.get(id) ?? 0).position;
+      const position: [number, number, number] = live
+        ? [live.x, fallback[1], live.z]
+        : fallback;
       setCameraState((s) => ({
         ...s,
-        temporaryView: { type: "goatFocus", goatId: id, position: zoneLayout(goat, zoneIndexOf.get(id) ?? 0).position },
+        temporaryView: { type: "goatFocus", goatId: id, position },
       }));
     }
   }

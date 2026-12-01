@@ -372,6 +372,75 @@ export function createApp(deps: AppDeps) {
     ok(res, { audit: db.listAuditForGoat(goat.goat_id) });
   });
 
+  // --- Goat registration / removal (owner only) ---
+  const registerGoatSchema = z.object({
+    name: z.string().min(1).max(100),
+    breed: z.string().min(1).max(100),
+    sex: z.string().min(1).max(20),
+    age_months: z.number().int().min(0).max(600),
+    tag_id: z.string().min(1).max(50),
+  });
+
+  app.post("/api/goats", (req, res) => {
+    const user = requireRole(req, res, canEditGoat);
+    if (!user) return;
+    try {
+      const body = registerGoatSchema.parse(req.body);
+      const goatId = db.nextGoatId();
+      const nowIso = clock.now().toISOString();
+      db.insertGoat({
+        goat_id: goatId,
+        tag_id: body.tag_id,
+        name: body.name,
+        breed: body.breed,
+        sex: body.sex,
+        age_months: body.age_months,
+        owner_id: `OWNER-${user.id}`,
+        registration_time: nowIso,
+        active: true,
+        restriction: "active",
+        last_scan_time: null,
+        presence_status: "present",
+        health_status: "healthy",
+        suspected_condition: "none",
+      });
+      db.appendAudit({
+        username: user.username, role: user.role, action: "goat_registered",
+        goatId, field: "goat_id", newValue: goatId,
+        reason: `Registered with RFID ${body.tag_id}`,
+      });
+      bus.publish("goat_status", { goat_id: goatId, reason: "registered" }, nowIso);
+      res.status(201).json(db.getGoat(goatId));
+    } catch (err) {
+      const msg = err instanceof Error && err.message.includes("UNIQUE") ? "RFID tag is already assigned to another goat" : undefined;
+      if (msg) return res.status(409).json({ error: msg });
+      badRequest(res, err);
+    }
+  });
+
+  app.delete("/api/goats/:id", (req, res) => {
+    const user = requireRole(req, res, canEditGoat);
+    if (!user) return;
+    const goat = db.getGoat(req.params.id);
+    if (!goat) return notFound(res, "Goat");
+    const reasonSchema = z.object({ reason: z.string().min(3).max(500) });
+    try {
+      const { reason } = reasonSchema.parse(req.body ?? {});
+      // Recommended flow is lifecycle=sold/transferred, but hard removal is
+      // supported for data-correction cases. History is retained.
+      db.deleteGoat(goat.goat_id);
+      db.appendAudit({
+        username: user.username, role: user.role, action: "goat_removed",
+        goatId: goat.goat_id, field: "goat_id", previousValue: `${goat.goat_id} (${goat.name}, ${goat.tag_id})`,
+        reason,
+      });
+      bus.publish("goat_status", { goat_id: goat.goat_id, reason: "removed" }, clock.now().toISOString());
+      ok(res, { removed: true, goatId: goat.goat_id, note: "Historical records retained for traceability" });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
   // --- Scans ---
   const newScanSchema = z.object({
     tag_id: z.string().min(1),

@@ -528,6 +528,36 @@ export class Db {
     };
   }
 
+  // ---- goat registration / removal (owner operations) ----
+  insertGoat(g: {
+    goat_id: string; tag_id: string; name: string; breed: string; sex: string;
+    age_months: number; owner_id: string; registration_time: string;
+    active: boolean; restriction: string; last_scan_time: string | null;
+    presence_status: string; health_status: string; suspected_condition: string;
+  }) {
+    this.db.prepare(
+      `INSERT INTO goats (goat_id,tag_id,name,breed,sex,age_months,owner_id,registration_time,active,restriction,last_scan_time,presence_status,health_status,suspected_condition)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).run(
+      g.goat_id, g.tag_id, g.name, g.breed, g.sex, g.age_months, g.owner_id,
+      g.registration_time, g.active ? 1 : 0, g.restriction, g.last_scan_time,
+      g.presence_status, g.health_status, g.suspected_condition
+    );
+  }
+
+  nextGoatId(): string {
+    const rows = this.db.prepare("SELECT goat_id FROM goats ORDER BY goat_id DESC LIMIT 1").all() as Array<{ goat_id: string }>;
+    const max = rows.reduce((m, r) => Math.max(m, parseInt(r.goat_id.replace("G", ""), 10) || 0), 0);
+    return `G${String(max + 1).padStart(3, "0")}`;
+  }
+
+  deleteGoat(goatId: string): boolean {
+    // History (scans, predictions, PoL, overrides, verifications, audit) is
+    // intentionally retained for traceability; only the goat record is removed.
+    const res = this.db.prepare("DELETE FROM goats WHERE goat_id = ?").run(goatId);
+    return res.changes > 0;
+  }
+
   // ---- users ----
   insertUser(u: { username: string; passwordHash: string; role: string }) {
     this.db.prepare("INSERT INTO users (username, password_hash, role) VALUES (?,?,?)").run(u.username, u.passwordHash, u.role);

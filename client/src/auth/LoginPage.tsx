@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useScroll } from "framer-motion";
 import { useAuth, type AppLanguage } from "./AuthContext";
 import { ScrollStoryBeats } from "../components/ScrollStoryBeats";
 
@@ -23,6 +23,8 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [hasScrolled, setHasScrolled] = useState(false);
+
+  const { scrollYProgress } = useScroll();
 
   useEffect(() => {
     const onScroll = () => {
@@ -53,6 +55,8 @@ export default function LoginPage() {
 
   return (
     <div className="login-scroll-root">
+      {/* Scroll progress bar */}
+      <motion.div className="story-scroll-progress" style={{ scaleX: scrollYProgress }} aria-hidden="true" />
       {/* Fixed atmospheric backdrop */}
       <div className="login-backdrop" aria-hidden="true">
         <img src="/media/story/d1.jpg" alt="" className="login-backdrop-img" />
@@ -158,18 +162,18 @@ export default function LoginPage() {
       <section id="story-beat-2" className="story-chapters">
         <ScrollStoryBeats />
 
-        {/* Real Photo Strip */}
+        {/* Real 3D Fanned Photo Deck */}
         <motion.div
-          className="story-photo-strip"
-          initial={{ opacity: 0, scale: 0.96 }}
+          className="story-fan-deck"
+          initial={{ opacity: 0, scale: 0.94 }}
           whileInView={{ opacity: 1, scale: 1 }}
           viewport={{ once: true, amount: 0.2 }}
-          transition={{ duration: 0.5 }}
+          transition={{ duration: 0.55 }}
         >
-          <img src="/media/story/a3.jpg" alt="Jitra pilot farm" loading="lazy" />
-          <img src="/media/story/b2.jpg" alt="Jamnapari and Blackberry goats" loading="lazy" />
-          <img src="/media/story/c2.jpg" alt="Field monitoring" loading="lazy" />
-          <img src="/media/story/d2.jpg" alt="Goat herd in Kedah" loading="lazy" />
+          <img src="/media/story/a3.jpg" alt="Jitra pilot farm" style={{ "--fan-i": -1.5 } as React.CSSProperties} loading="lazy" />
+          <img src="/media/story/b2.jpg" alt="Jamnapari and Blackberry goats" style={{ "--fan-i": -0.5 } as React.CSSProperties} loading="lazy" />
+          <img src="/media/story/c2.jpg" alt="Field monitoring" style={{ "--fan-i": 0.5 } as React.CSSProperties} loading="lazy" />
+          <img src="/media/story/c3.jpg" alt="Goat herd in Kedah" style={{ "--fan-i": 1.5 } as React.CSSProperties} loading="lazy" />
         </motion.div>
 
         {/* BEAT 4: Finale Command Deck */}

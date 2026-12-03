@@ -1,15 +1,19 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { motion, useScroll, useTransform } from "framer-motion";
+import { playGoatSound } from "../three/goatSounds";
 
 /**
- * Scroll-scrubbed documentary simulation beats inspired by iot-web2:
- *  - Beat 1: Simulates theft / MIA (goat drifts outside the fence, counter 30 -> 29).
- *  - Beat 2: Simulates disease screening on real Blackberry goat photo (d2.jpg),
- *            sweeping a thermal/vision scanner and circling the sick ear at (52%, 72%).
+ * iot-web2-inspired interactive & scroll-scrubbed documentary beats:
+ *  - Beat 1: Theft / MIA radar (scroll-scrubbed goat G014 drifting past fence) + "MIA!" boom stamp
+ *  - Beat 2: Disease simulation on D 2.JPG (sick Blackberry ear circled at 52%, 72%) + thermal sweep
+ *  - Beat 3: Interactive Temperature & Bio-Acoustic Triage ("She runs hot. She calls.")
+ *  - Beat 4: "Flip One" problem-to-solution interactive cards
  */
 export function ScrollStoryBeats() {
   const theftRef = useRef<HTMLDivElement>(null);
   const diseaseRef = useRef<HTMLDivElement>(null);
+  const [simTemp, setSimTemp] = useState(39.2);
+  const [flipped, setFlipped] = useState<Record<number, boolean>>({});
 
   const { scrollYProgress: theftProgress } = useScroll({
     target: theftRef,
@@ -27,24 +31,50 @@ export function ScrollStoryBeats() {
   const circleScale = useTransform(diseaseProgress, [0.3, 0.55], [1.9, 1]);
   const circleOpacity = useTransform(diseaseProgress, [0.25, 0.45], [0, 1]);
 
+  const tempStatus =
+    simTemp >= 40.0 ? { label: "FEVER ALERT · Isolate!", tone: "critical", mood: "critical" as const } :
+    simTemp >= 39.8 ? { label: "Elevated · Watch her.", tone: "warning", mood: "sick" as const } :
+    { label: "Grazing normally.", tone: "healthy", mood: "healthy" as const };
+
+  const flipItems = [
+    {
+      id: 0,
+      title: "Theft & Missing",
+      before: "Found out days after a goat vanished.",
+      after: "12h MIA RFID perimeter alert + 3D marker.",
+    },
+    {
+      id: 1,
+      title: "Fever & Pneumonia",
+      before: "Guessed temperature by touching ears.",
+      after: ">40.0°C thermal sensor trigger at Trough-01.",
+    },
+    {
+      id: 2,
+      title: "Anaemia & Orf",
+      before: "Caught pale eyelids when herd crashed.",
+      after: "ilmu-vision-v1.3 screens eyes & lips daily.",
+    },
+  ];
+
   return (
     <>
       {/* BEAT 1: Scroll-scrubbed Theft / MIA Simulation */}
       <motion.article
         ref={theftRef}
-        className="story-chapter-card"
+        className="story-chapter-card has-boom"
         initial={{ opacity: 0, y: 40 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.2 }}
         transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
       >
+        <span className="story-boom" aria-hidden="true">MIA!</span>
         <div className="chapter-sim-box">
           <div className="chapter-media-grid">
             <img src="/media/story/a1.jpg" alt="Goats at the feeding zone" loading="lazy" />
             <img src="/media/story/a2.jpg" alt="Herd RFID ear tag check" loading="lazy" />
           </div>
 
-          {/* Live Scroll-Scrubbed Fence Breach Radar */}
           <div className="sim-radar" aria-label="Scroll-driven theft simulation">
             <div className="sim-radar-head">
               <span>PASTURE FENCE · TROUGH-01</span>
@@ -53,34 +83,19 @@ export function ScrollStoryBeats() {
               </motion.span>
             </div>
             <svg viewBox="0 0 320 120" className="sim-radar-svg">
-              {/* Glowing Fence Perimeter */}
               <rect
-                x="14"
-                y="16"
-                width="180"
-                height="88"
-                rx="12"
-                fill="rgba(34,197,94,0.08)"
-                stroke="#4ade80"
-                strokeWidth="2"
-                strokeDasharray="6 4"
+                x="14" y="16" width="180" height="88" rx="12"
+                fill="rgba(34,197,94,0.08)" stroke="#4ade80" strokeWidth="2" strokeDasharray="6 4"
               />
-              <text x="26" y="34" fill="#86efac" fontSize="10" fontWeight="700">
-                SAFE ZONE (29)
-              </text>
-              {/* Healthy dots */}
+              <text x="26" y="34" fill="#86efac" fontSize="10" fontWeight="700">SAFE ZONE (29)</text>
               <circle cx="55" cy="64" r="5" fill="#4ade80" />
               <circle cx="82" cy="78" r="5" fill="#4ade80" />
               <circle cx="110" cy="54" r="5" fill="#4ade80" />
               <circle cx="145" cy="76" r="5" fill="#4ade80" />
-
-              {/* Drifting Goat G014 */}
               <motion.g style={{ x: goatDriftX, y: goatDriftY }}>
                 <circle cx="152" cy="64" r="16" fill="none" stroke="#ef4444" strokeWidth="1.5" strokeDasharray="4 3" />
                 <circle cx="152" cy="64" r="6" fill="#ef4444" />
-                <text x="152" y="92" textAnchor="middle" fill="#fca5a5" fontSize="10" fontWeight="800">
-                  G014
-                </text>
+                <text x="152" y="92" textAnchor="middle" fill="#fca5a5" fontSize="10" fontWeight="800">G014</text>
               </motion.g>
             </svg>
           </div>
@@ -100,12 +115,13 @@ export function ScrollStoryBeats() {
       {/* BEAT 2: Scroll-scrubbed Disease Simulation + D 2.JPG Sick Ear Circled Out */}
       <motion.article
         ref={diseaseRef}
-        className="story-chapter-card reverse"
+        className="story-chapter-card reverse has-boom"
         initial={{ opacity: 0, y: 40 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.2 }}
         transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
       >
+        <span className="story-boom warn" aria-hidden="true">BAAAAAA</span>
         <div className="chapter-sim-box">
           <div className="disease-focus-stage">
             <img
@@ -114,23 +130,14 @@ export function ScrollStoryBeats() {
               className="disease-main-photo"
               loading="lazy"
             />
-            {/* Scroll-driven thermal/vision sweep line */}
             <motion.div className="vision-sweep-line" style={{ top: scanTop }} aria-hidden="true" />
-
-            {/* Exact targeting circle on Blackberry goat's sick ear (52%, 72%) */}
             <motion.div
               className="ear-target-reticle"
-              style={{
-                left: "52%",
-                top: "72%",
-                scale: circleScale,
-                opacity: circleOpacity,
-              }}
+              style={{ left: "52%", top: "72%", scale: circleScale, opacity: circleOpacity }}
             >
               <span className="reticle-ring" />
               <span className="reticle-tag">SICK EAR LESION · ILMU VISION</span>
             </motion.div>
-
             <span className="chapter-stamp warn">40.4°C · FEVER</span>
           </div>
 
@@ -153,6 +160,80 @@ export function ScrollStoryBeats() {
           </p>
         </div>
       </motion.article>
+
+      {/* BEAT 3: Interactive Temperature & Bio-Acoustic Simulator ("She runs hot. She calls.") */}
+      <motion.article
+        className="story-interactive-temp"
+        initial={{ opacity: 0, y: 36 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.25 }}
+        transition={{ duration: 0.5 }}
+      >
+        <div>
+          <span className="chapter-eyebrow">INTERACTIVE TRIAGE · DRAG &amp; LISTEN</span>
+          <h3>She runs hot. She calls.</h3>
+          <p className="temp-sub">
+            Slide the thermal sensor reading from normal (38.5°C) to fever (&gt;40.0°C) and hear the real farm call.
+          </p>
+        </div>
+        <div className="temp-control-box">
+          <div className="temp-readout-row">
+            <strong className={`temp-big ${tempStatus.tone}`}>{simTemp.toFixed(1)}°C</strong>
+            <span className={`temp-chip ${tempStatus.tone}`}>{tempStatus.label}</span>
+            <button
+              type="button"
+              className="icon-btn active"
+              onClick={() => playGoatSound(tempStatus.mood)}
+              aria-label="Hear the goat sound for this temperature"
+              title="Hear real goat audio"
+            >
+              <span className="material-symbols-rounded">volume_up</span>
+            </button>
+          </div>
+          <input
+            type="range"
+            min="38.5"
+            max="41.0"
+            step="0.1"
+            value={simTemp}
+            onChange={(e) => setSimTemp(parseFloat(e.target.value))}
+            className="temp-slider"
+            aria-label="Simulate goat temperature"
+          />
+        </div>
+      </motion.article>
+
+      {/* BEAT 4: "Flip One" Problem -> Solution Interactive Cards */}
+      <motion.section
+        className="story-flip-row"
+        initial={{ opacity: 0, y: 30 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, amount: 0.2 }}
+        transition={{ duration: 0.5 }}
+        aria-label="Tap to flip problem to solution"
+      >
+        {flipItems.map((item) => {
+          const isFlipped = Boolean(flipped[item.id]);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`flip-card ${isFlipped ? "flipped" : ""}`}
+              onClick={() => setFlipped((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
+            >
+              <span className="flip-head">
+                <strong>{item.title}</strong>
+                <span className="material-symbols-rounded" aria-hidden="true">autorenew</span>
+              </span>
+              {isFlipped ? (
+                <span className="flip-after">{item.after}</span>
+              ) : (
+                <span className="flip-before">{item.before}</span>
+              )}
+            </button>
+          );
+        })}
+      </motion.section>
     </>
   );
 }

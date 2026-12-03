@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAuth, type AppLanguage } from "./AuthContext";
+import { ScrollStoryBeats } from "../components/ScrollStoryBeats";
 
 const LANGUAGES: Array<{ code: AppLanguage; label: string; native: string }> = [
   { code: "en", label: "English", native: "EN" },
@@ -155,51 +156,7 @@ export default function LoginPage() {
 
       {/* BEAT 2 & 3 & 4: Documentary Scroll Story */}
       <section id="story-beat-2" className="story-chapters">
-        <motion.article
-          className="story-chapter-card"
-          initial={{ opacity: 0, y: 40 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.25 }}
-          transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <div className="chapter-media-grid">
-            <img src="/media/story/a1.jpg" alt="Goats at the feeding zone" loading="lazy" />
-            <img src="/media/story/a2.jpg" alt="Herd RFID ear tag check" loading="lazy" />
-            <span className="chapter-stamp">TAG LOST · 12H</span>
-          </div>
-          <div className="chapter-copy">
-            <span className="chapter-eyebrow">01 · SILENT LOSS: THEFT &amp; MIA</span>
-            <h3>One is leaving.</h3>
-            <p>
-              No RFID tag at the trough. After <strong>8 hours</strong> the goat is flagged overdue;
-              at <strong>12 hours</strong> the MIA engine raises a missing alert and isolates its marker outside the 3D fence.
-            </p>
-          </div>
-        </motion.article>
-
-        <motion.article
-          className="story-chapter-card reverse"
-          initial={{ opacity: 0, y: 40 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.25 }}
-          transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <div className="chapter-media-grid">
-            <img src="/media/story/b1.jpg" alt="Sick goat screening at Jitra farm" loading="lazy" />
-            <img src="/media/story/c1.jpg" alt="Thermal and camera check on goat" loading="lazy" />
-            <img src="/media/goat-sick.png" alt="" className="chapter-sticker" loading="lazy" />
-            <span className="chapter-stamp warn">40.4°C · FEVER</span>
-          </div>
-          <div className="chapter-copy">
-            <span className="chapter-eyebrow">02 · SILENT LOSS: FEVER &amp; ANAEMIA</span>
-            <h3>One is burning.</h3>
-            <p>
-              An infrared thermal sensor flags temperatures above <strong>40.0°C</strong> while{" "}
-              <strong>ILMU Vision (ilmu-vision-v1.3)</strong> screens eyelid pallor (FAMACHA worms) and muzzle lesions (Orf)—before
-              the herd crashes.
-            </p>
-          </div>
-        </motion.article>
+        <ScrollStoryBeats />
 
         {/* Real Photo Strip */}
         <motion.div

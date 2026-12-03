@@ -2286,3 +2286,100 @@ h1.page-title { font-size: 22px; margin: 2px 0 14px; font-weight: 700; }
 }
 .finale-copy h3 { margin: 0 0 10px; font-size: clamp(24px, 3vw, 34px); color: #fff; }
 .finale-copy p { margin: 0 0 14px; font-size: 14.5px; line-height: 1.6; color: rgba(226, 232, 240, 0.9); }
+
+
+/* Scroll-scrubbed Theft Radar & D 2.JPG Sick Ear Targeting Reticle */
+.chapter-sim-box { display: flex; flex-direction: column; gap: 10px; }
+.sim-radar {
+  background: rgba(5, 12, 10, 0.85);
+  border: 1px solid rgba(74, 222, 128, 0.3);
+  border-radius: 12px;
+  padding: 10px;
+}
+.sim-radar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #86efac;
+  margin-bottom: 6px;
+}
+.sim-badge-mia {
+  background: #dc2626;
+  color: #fff;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.sim-radar-svg { width: 100%; height: auto; display: block; }
+.disease-focus-stage {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+.disease-main-photo {
+  width: 100%;
+  height: 270px;
+  object-fit: cover;
+  display: block;
+}
+.vision-sweep-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, #38bdf8, #4ade80, transparent);
+  box-shadow: 0 0 14px #38bdf8;
+  pointer-events: none;
+}
+.ear-target-reticle {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.reticle-ring {
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  border: 3px solid #ef4444;
+  box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.28), inset 0 0 16px rgba(239, 68, 68, 0.35);
+  animation: reticlePulse 1.5s ease-in-out infinite;
+}
+@keyframes reticlePulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+.reticle-tag {
+  margin-top: 6px;
+  background: rgba(220, 38, 38, 0.94);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 3px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+}
+.disease-sub-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 10px;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 8px;
+  border-radius: 12px;
+}
+.disease-sub-row img {
+  width: 110px;
+  height: 68px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.disease-telemetry-card strong { display: block; font-size: 12.5px; color: #fff; margin-bottom: 2px; }
+.disease-telemetry-card span { font-size: 11.5px; color: rgba(226, 232, 240, 0.85); line-height: 1.35; display: block; }

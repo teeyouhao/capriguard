@@ -146,7 +146,7 @@ export function ScrollStoryBeats() {
             <motion.div className="vision-sweep-line" style={{ top: scanTop }} aria-hidden="true" />
             <motion.div
               className="ear-target-reticle"
-              style={{ left: "44%", top: "63%", scale: circleScale, opacity: circleOpacity }}
+              style={{ left: "36%", top: "54%", scale: circleScale, opacity: circleOpacity }}
             >
               <span className="reticle-ring" />
               <span className="reticle-tag">SICK EAR LESION · ILMU VISION</span>

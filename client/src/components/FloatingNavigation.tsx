@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { apiGet } from "../api";
+import { useAuth } from "../auth/AuthContext";
 import { motionTokens } from "../motion/tokens";
 
 export type Tab = "farm" | "vault" | "insights";
@@ -10,6 +11,7 @@ export function FloatingNavigation({ tab, onChange }: {
   tab: Tab;
   onChange: (t: Tab) => void;
 }) {
+  const { logout } = useAuth();
   const [alertCount, setAlertCount] = useState(0);
   const [prevCount, setPrevCount] = useState(0);
   const [pulseKey, setPulseKey] = useState(0);
@@ -106,6 +108,21 @@ export function FloatingNavigation({ tab, onChange }: {
           </motion.button>
         );
       })}
+      <span className="nav-divider" aria-hidden="true" />
+      <motion.button
+        type="button"
+        className="nav-item nav-logout"
+        onClick={() => void logout()}
+        whileTap={{ scale: 0.96 }}
+        transition={motionTokens.spring.snappy}
+        aria-label="Log out to story landing"
+        title="Log out"
+      >
+        <span className="nav-inner" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span className="material-symbols-rounded" style={{ fontSize: 18 }} aria-hidden="true">logout</span>
+          <span className="nav-label">Log out</span>
+        </span>
+      </motion.button>
     </nav>
   );
 }

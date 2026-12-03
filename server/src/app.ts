@@ -222,6 +222,8 @@ export function createApp(deps: AppDeps) {
     age_months: z.number().int().min(0).max(600).optional(),
     tag_id: z.string().min(1).max(50).optional(),
     active: z.boolean().optional(),
+    pregnant: z.boolean().optional(),
+    days_pregnant: z.number().int().min(0).max(180).optional(),
     // lifecycle status; sold/transferred goats are excluded from MIA by the engine
     lifecycle: z.enum(["active", "isolated", "under_treatment", "transferred", "sold"]).optional(),
     reason: z.string().min(3).max(500),
@@ -264,6 +266,16 @@ export function createApp(deps: AppDeps) {
       if (body.active !== undefined && body.active !== existing.active) {
         auditFields.push({ field: "active", from: String(existing.active), to: String(body.active) });
         fields.active = body.active;
+      }
+      if (body.pregnant !== undefined && body.pregnant !== Boolean(existing.pregnant)) {
+        auditFields.push({ field: "pregnant", from: String(Boolean(existing.pregnant)), to: String(body.pregnant) });
+        fields.pregnant = body.pregnant;
+        if (!body.pregnant) fields.days_pregnant = 0;
+      }
+      if (body.days_pregnant !== undefined && body.days_pregnant !== (existing.days_pregnant ?? 0)) {
+        const nextDays = body.pregnant === false ? 0 : body.days_pregnant;
+        auditFields.push({ field: "days_pregnant", from: String(existing.days_pregnant ?? 0), to: String(nextDays) });
+        fields.days_pregnant = nextDays;
       }
       if (body.lifecycle !== undefined && LIFECYCLE_TO_RESTRICTION[body.lifecycle] !== existing.restriction) {
         const newLifecycle: string = body.lifecycle;
@@ -410,6 +422,8 @@ export function createApp(deps: AppDeps) {
     sex: z.string().min(1).max(20),
     age_months: z.number().int().min(0).max(600),
     tag_id: z.string().min(1).max(50),
+    pregnant: z.boolean().optional(),
+    days_pregnant: z.number().int().min(0).max(180).optional(),
   });
 
   app.post("/api/goats", (req, res) => {
@@ -434,6 +448,8 @@ export function createApp(deps: AppDeps) {
         presence_status: "present",
         health_status: "healthy",
         suspected_condition: "none",
+        pregnant: Boolean(body.pregnant),
+        days_pregnant: body.pregnant ? (body.days_pregnant ?? 1) : 0,
       });
       db.appendAudit({
         username: user.username, role: user.role, action: "goat_registered",
@@ -769,6 +785,53 @@ export function createApp(deps: AppDeps) {
     const messages = db.listChatMessages(req.params.sessionId);
     const lastQuestion = [...messages].reverse().find((m) => m.role === "user")?.text;
     ok(res, { removed, question: lastQuestion ?? null });
+  });
+
+  // --- Gestation AI Prediction & 1-Week Pre-Kidding Alerts ---
+  app.get("/api/gestation/alerts", (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    const nowIso = clock.now().toISOString();
+    const pregnantGoats = db.listGoats().filter((g) => g.pregnant);
+    const alerts = pregnantGoats
+      .map((g) => {
+        const days = g.days_pregnant ?? 0;
+        const remaining = Math.max(0, 150 - days);
+        const dueDate = new Date(Date.parse(nowIso) + remaining * 86400 * 1000).toISOString().slice(0, 10);
+        return {
+          goat_id: g.goat_id,
+          name: g.name,
+          breed: g.breed,
+          days_pregnant: days,
+          days_remaining: remaining,
+          expected_due_date: dueDate,
+          pre_kidding_alert: remaining <= 7,
+        };
+      })
+      .sort((a, b) => a.days_remaining - b.days_remaining);
+    ok(res, { alerts, urgent_count: alerts.filter((a) => a.pre_kidding_alert).length });
+  });
+
+  app.post("/api/gestation/predict", async (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    try {
+      const { goat_id } = z.object({ goat_id: z.string().min(1).max(32) }).parse(req.body);
+      const goat = db.getGoat(goat_id);
+      if (!goat) return notFound(res, "Goat");
+      const scans = db.listScansForGoat(goat_id, 5, 0);
+      const recentTemps = scans
+        .map((s) => s.temperature_c)
+        .filter((t): t is number => typeof t === "number");
+      const prediction = await ilmu.predictGestation({
+        goat,
+        recentTemps,
+        nowIso: clock.now().toISOString(),
+      });
+      ok(res, prediction);
+    } catch (err) {
+      badRequest(res, err);
+    }
   });
 
   // --- ILMU Vision Screening (ilmu-vision-v1.3) ---

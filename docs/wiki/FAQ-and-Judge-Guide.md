@@ -10,6 +10,9 @@ Farm workers and smallholder owners in Malaysia often manage herds across multip
 ### What happens if the internet or external LLM API fails during live judging?
 CapriGuard is built with **graceful deterministic fallback**: `RuleBasedSupervisorProvider` and local vision screening fallback ensure the 3D farm, WebSocket telemetry, and Q&A never crash during a live stage demo.
 
+### How does the 1-Week Pre-Kidding Gestation AI work?
+CapriGuard tracks caprine gestation against the standard **150-day** term (`G003` at day 98, `G009` at day 144). When a doe enters the **final 7 days** (`days_pregnant >= 143`), she receives a rose maternity halo in 3D (alongside an enlarged pregnant belly), triggers a **1-Week Pre-Kidding Alert** banner in the **Goat Control Center**, and can be analyzed via `POST /api/gestation/predict` (`ilmu-glm-5.3-flash`) for a practical maternity checklist.
+
 ### How is the repository structured for quick inspection?
 - `client/src/tabs/FarmTab.tsx` — 3D Three.js scene, live weather, camera rig, Smart Trough dock
 - `client/src/components/HardwareDemoPanel.tsx` — Hardware pipeline simulator + ILMU Vision Lab

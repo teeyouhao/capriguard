@@ -390,4 +390,15 @@ describe("hackathon showcase & field endpoints", () => {
     expect(list.status).toBe(200);
     expect(list.json.total).toBeGreaterThanOrEqual(1);
   });
+
+  it("flags 1-week pre-kidding alerts and predicts 150-day gestation", async () => {
+    const alerts = await api("GET", "/api/gestation/alerts");
+    expect(alerts.status).toBe(200);
+    expect(alerts.json.urgent_count).toBeGreaterThanOrEqual(1);
+    const pred = await api("POST", "/api/gestation/predict", { goat_id: "G009" });
+    expect(pred.status).toBe(200);
+    expect(pred.json.pregnant).toBe(true);
+    expect(pred.json.pre_kidding_alert).toBe(true);
+    expect(pred.json.days_remaining).toBeLessThanOrEqual(7);
+  });
 });

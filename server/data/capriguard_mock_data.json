@@ -1,7 +1,7 @@
 {
   "metadata": {
     "dataset_name": "CapriGuard Mock Dataset",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "generated_at": "2026-11-30T12:00:00Z",
     "synthetic_data": true,
     "purpose": "Dashboard, API, MIA-logic and integration testing only; not for ML training or veterinary diagnosis.",
@@ -74,7 +74,7 @@
       "tag_id": "RFID-0003",
       "name": "Goat 03",
       "breed": "Boer Mix",
-      "sex": "Male",
+      "sex": "Female",
       "age_months": 33,
       "owner_id": "OWNER-001",
       "registration_time": "2026-11-20T08:00:00Z",
@@ -82,7 +82,9 @@
       "last_scan_time": "2026-11-30T10:54:00Z",
       "presence_status": "present",
       "health_status": "healthy",
-      "suspected_condition": "none"
+      "suspected_condition": "none",
+      "pregnant": true,
+      "days_pregnant": 98
     },
     {
       "goat_id": "G004",
@@ -164,7 +166,7 @@
       "tag_id": "RFID-0009",
       "name": "Goat 09",
       "breed": "Jamnapari",
-      "sex": "Male",
+      "sex": "Female",
       "age_months": 38,
       "owner_id": "OWNER-001",
       "registration_time": "2026-11-20T08:00:00Z",
@@ -172,7 +174,9 @@
       "last_scan_time": "2026-11-30T11:12:00Z",
       "presence_status": "present",
       "health_status": "healthy",
-      "suspected_condition": "none"
+      "suspected_condition": "none",
+      "pregnant": true,
+      "days_pregnant": 144
     },
     {
       "goat_id": "G010",

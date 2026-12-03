@@ -8,6 +8,22 @@ import type {
   SuspectedCondition,
 } from "./types.js";
 
+export interface GestationPredictionResult {
+  goat_id: string;
+  pregnant: boolean;
+  days_pregnant: number;
+  gestation_total_days: number;
+  days_remaining: number;
+  expected_due_date: string;
+  trimester: 1 | 2 | 3;
+  pre_kidding_alert: boolean;
+  kidding_window_status: "not_pregnant" | "monitoring" | "pre_kidding_7d" | "overdue_kidding";
+  summary: string;
+  checklist: string[];
+  model_version: string;
+  disclaimer: string;
+}
+
 export interface IlmuVisionResult {
   predicted_condition: SuspectedCondition;
   famacha_score: number | null;
@@ -204,6 +220,117 @@ export class IlmuClient {
       };
     } catch (err) {
       return this.fallbackVision(err instanceof Error ? err.message : "Vision request failed");
+    }
+  }
+
+  /**
+   * 150-day caprine gestation predictor with 7-day pre-kidding alert window.
+   * Grounded on goat telemetry + ILMU GLM-5.3-Flash with deterministic veterinary fallback.
+   */
+  async predictGestation(input: {
+    goat: { goat_id: string; name: string; breed: string; age_months: number; pregnant?: boolean; days_pregnant?: number; health_status: string };
+    recentTemps: number[];
+    nowIso: string;
+  }): Promise<GestationPredictionResult> {
+    const TOTAL = 150;
+    const pregnant = Boolean(input.goat.pregnant);
+    const daysPregnant = pregnant ? Math.max(0, input.goat.days_pregnant ?? 0) : 0;
+    const daysRemaining = pregnant ? Math.max(0, TOTAL - daysPregnant) : 0;
+    const dueMs = Date.parse(input.nowIso) + daysRemaining * 24 * 3600 * 1000;
+    const expectedDue = new Date(Number.isNaN(dueMs) ? Date.now() : dueMs).toISOString().slice(0, 10);
+    const trimester: 1 | 2 | 3 = daysPregnant <= 50 ? 1 : daysPregnant <= 100 ? 2 : 3;
+    const preKiddingAlert = pregnant && daysRemaining <= 7;
+    const kiddingStatus: GestationPredictionResult["kidding_window_status"] = !pregnant
+      ? "not_pregnant"
+      : daysPregnant > 155
+        ? "overdue_kidding"
+        : preKiddingAlert
+          ? "pre_kidding_7d"
+          : "monitoring";
+
+    const fallbackChecklist = !pregnant
+      ? ["Goat is currently marked non-pregnant; continue routine RFID trough monitoring."]
+      : preKiddingAlert
+        ? [
+            "Move doe to clean, dry maternity pen (straw bedding) immediately.",
+            "Monitor udder bagging, pelvic ligament relaxation, and appetite twice daily.",
+            "Keep clean towels, iodine navel dip, and vet contact ready for kidding.",
+          ]
+        : [
+            `Trimester ${trimester} nutrition: maintain clean water and mineral lick access.`,
+            "Avoid rough handling or crowding at feeding troughs.",
+            "Recheck body condition and temperature trend weekly.",
+          ];
+
+    const fallbackSummary = !pregnant
+      ? `${input.goat.goat_id} (${input.goat.name}) is not currently flagged as pregnant.`
+      : preKiddingAlert
+        ? `PRE-KIDDING WATCH (1-Week Alert): ${input.goat.goat_id} is at day ${daysPregnant}/150 (${daysRemaining} days remaining, est. due ${expectedDue}).`
+        : `${input.goat.goat_id} is at day ${daysPregnant}/150 of gestation (Trimester ${trimester}, ~${daysRemaining} days to due date ${expectedDue}).`;
+
+    if (!this.isConfigured() || !pregnant) {
+      return {
+        goat_id: input.goat.goat_id,
+        pregnant,
+        days_pregnant: daysPregnant,
+        gestation_total_days: TOTAL,
+        days_remaining: daysRemaining,
+        expected_due_date: expectedDue,
+        trimester,
+        pre_kidding_alert: preKiddingAlert,
+        kidding_window_status: kiddingStatus,
+        summary: fallbackSummary,
+        checklist: fallbackChecklist,
+        model_version: "capriguard-gestation-v1",
+        disclaimer: DEFAULT_DISCLAIMER,
+      };
+    }
+
+    try {
+      const raw = await this.messages({
+        model: this.chatModel,
+        max_tokens: 380,
+        messages: [
+          {
+            role: "user",
+            content:
+              `Goat ${input.goat.goat_id} (${input.goat.breed}, ${input.goat.age_months}m, health=${input.goat.health_status}) is at day ${daysPregnant} of 150-day gestation (${daysRemaining}d remaining, est due ${expectedDue}). Recent trough temps: ${input.recentTemps.join(", ") || "39.0"}°C. ` +
+              `Return ONLY JSON: {"summary": string (max 2 sentences, highlight 1-week pre-kidding watch if daysRemaining<=7), "checklist": string[] (3 concise farmer prep steps)}.`,
+          },
+        ],
+      });
+      const parsed = extractJsonObject(raw);
+      return {
+        goat_id: input.goat.goat_id,
+        pregnant,
+        days_pregnant: daysPregnant,
+        gestation_total_days: TOTAL,
+        days_remaining: daysRemaining,
+        expected_due_date: expectedDue,
+        trimester,
+        pre_kidding_alert: preKiddingAlert,
+        kidding_window_status: kiddingStatus,
+        summary: typeof parsed?.summary === "string" ? parsed.summary : fallbackSummary,
+        checklist: Array.isArray(parsed?.checklist) ? parsed.checklist.map(String).slice(0, 4) : fallbackChecklist,
+        model_version: this.chatModel,
+        disclaimer: DEFAULT_DISCLAIMER,
+      };
+    } catch {
+      return {
+        goat_id: input.goat.goat_id,
+        pregnant,
+        days_pregnant: daysPregnant,
+        gestation_total_days: TOTAL,
+        days_remaining: daysRemaining,
+        expected_due_date: expectedDue,
+        trimester,
+        pre_kidding_alert: preKiddingAlert,
+        kidding_window_status: kiddingStatus,
+        summary: fallbackSummary,
+        checklist: fallbackChecklist,
+        model_version: "capriguard-gestation-fallback",
+        disclaimer: DEFAULT_DISCLAIMER,
+      };
     }
   }
 

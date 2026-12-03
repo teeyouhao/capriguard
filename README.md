@@ -16,7 +16,7 @@
    - **Trigger Smart Trough Scan**: Watch `1. RFID Reader → 2. Thermal Sensor → 3. ILMU Vision` stream via WebSocket into the 3D farm, fly the camera to the goat, and play differentiated real goat audio.
    - **Test `ilmu-vision-v1.3`**: Upload any goat photo or test built-in Jitra pilot samples for live FAMACHA & Orf screening.
 3. Click the **3D Farm Supervisor** (or chat icon) to ask questions in **English**, **Bahasa Melayu**, or **中文** with visible reasoning traces from `ilmu-glm-5.3-flash`.
-4. Open **Insights** to inspect the **24h RFID Scan Presence Ring**, **30-Goat Telemetry Matrix**, and **PDPA-Safe Real User Field Check-in**.
+4. Open **Insights** to inspect the **24h RFID Scan Presence Ring**, unified **Goats** matrix (with breed gradient icons, **Pregnant Only** filter, and wind-blow-out profile drawer), **Goat Control Center** (150-day Gestation AI & **1-Week Pre-Kidding Alert**), and **PDPA-Safe Real User Field Check-in**.
 
 ---
 
@@ -68,6 +68,9 @@ Every RFID trough scan updates a goat's `last_scan_time`. If a goat is not scann
 
 ### How does CapriGuard use ILMUcode and ILMU models?
 CapriGuard was built with **ILMUcode** and integrates two YTL ILMU models via the Anthropic-compatible API: **`ilmu-vision-v1.3`** for visual FAMACHA/Orf screening (`POST /api/vision/screen`) and **`ilmu-glm-5.3-flash`** for bilingual (English / Bahasa Melayu / Chinese) herd Q&A grounded strictly in live SQLite records, with deterministic fallback if offline.
+
+### How does CapriGuard predict kidding and alert 1 week before?
+Goats have a **150-day** gestation term (145–155 days normal). CapriGuard tracks `pregnant` and `days_pregnant` in SQLite, renders a visibly enlarged pregnant belly in the 3D farm, and automatically raises a **1-Week Pre-Kidding Alert** when `days_remaining <= 7` (`days_pregnant >= 143`), pairing `ilmu-glm-5.3-flash` with live trough temperatures (`POST /api/gestation/predict`) to generate a maternity preparation checklist.
 
 ### Is CapriGuard a veterinary diagnostic tool?
 No. All AI outputs are **preliminary screening indicators**, not veterinary diagnoses. The farmer and a licensed veterinarian always make the final treatment decision.

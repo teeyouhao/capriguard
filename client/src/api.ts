@@ -27,6 +27,34 @@ export interface Goat {
   presence_status: PresenceStatus;
   health_status: HealthStatus;
   suspected_condition: SuspectedCondition;
+  pregnant?: boolean;
+  days_pregnant?: number;
+}
+
+export interface GestationPredictionResult {
+  goat_id: string;
+  pregnant: boolean;
+  days_pregnant: number;
+  gestation_total_days: number;
+  days_remaining: number;
+  expected_due_date: string;
+  trimester: 1 | 2 | 3;
+  pre_kidding_alert: boolean;
+  kidding_window_status: "not_pregnant" | "monitoring" | "pre_kidding_7d" | "overdue_kidding";
+  summary: string;
+  checklist: string[];
+  model_version: string;
+  disclaimer: string;
+}
+
+export interface GestationAlert {
+  goat_id: string;
+  name: string;
+  breed: string;
+  days_pregnant: number;
+  days_remaining: number;
+  expected_due_date: string;
+  pre_kidding_alert: boolean;
 }
 
 export interface ScanEvent {

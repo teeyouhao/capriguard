@@ -186,6 +186,8 @@ export class Db {
         FOREIGN KEY (session_id) REFERENCES chat_sessions(session_id) ON DELETE CASCADE
       );
     `);
+    try { this.db.exec("ALTER TABLE goats ADD COLUMN pregnant INTEGER NOT NULL DEFAULT 0"); } catch { /* exists */ }
+    try { this.db.exec("ALTER TABLE goats ADD COLUMN days_pregnant INTEGER NOT NULL DEFAULT 0"); } catch { /* exists */ }
   }
 
   get datasetGeneratedAt(): string | null {
@@ -224,14 +226,15 @@ export class Db {
       this.db.exec("DELETE FROM proof_of_life_logs; DELETE FROM health_predictions; DELETE FROM scan_events; DELETE FROM action_items; DELETE FROM alerts; DELETE FROM goats;");
 
       const insGoat = this.db.prepare(
-        `INSERT INTO goats (goat_id,tag_id,name,breed,sex,age_months,owner_id,registration_time,active,restriction,last_scan_time,presence_status,health_status,suspected_condition)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        `INSERT INTO goats (goat_id,tag_id,name,breed,sex,age_months,owner_id,registration_time,active,restriction,last_scan_time,presence_status,health_status,suspected_condition,pregnant,days_pregnant)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
       );
       for (const g of dataset.goats) {
         insGoat.run(
           g.goat_id, g.tag_id, g.name, g.breed, g.sex, g.age_months, g.owner_id,
           g.registration_time, g.active ? 1 : 0, g.restriction ?? "active",
-          g.last_scan_time, g.presence_status, g.health_status, g.suspected_condition
+          g.last_scan_time, g.presence_status, g.health_status, g.suspected_condition,
+          g.pregnant ? 1 : 0, g.days_pregnant ?? 0
         );
       }
 
@@ -563,14 +566,16 @@ export class Db {
     age_months: number; owner_id: string; registration_time: string;
     active: boolean; restriction: string; last_scan_time: string | null;
     presence_status: string; health_status: string; suspected_condition: string;
+    pregnant?: boolean; days_pregnant?: number;
   }) {
     this.db.prepare(
-      `INSERT INTO goats (goat_id,tag_id,name,breed,sex,age_months,owner_id,registration_time,active,restriction,last_scan_time,presence_status,health_status,suspected_condition)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      `INSERT INTO goats (goat_id,tag_id,name,breed,sex,age_months,owner_id,registration_time,active,restriction,last_scan_time,presence_status,health_status,suspected_condition,pregnant,days_pregnant)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
     ).run(
       g.goat_id, g.tag_id, g.name, g.breed, g.sex, g.age_months, g.owner_id,
       g.registration_time, g.active ? 1 : 0, g.restriction, g.last_scan_time,
-      g.presence_status, g.health_status, g.suspected_condition
+      g.presence_status, g.health_status, g.suspected_condition,
+      g.pregnant ? 1 : 0, g.days_pregnant ?? 0
     );
   }
 
@@ -690,7 +695,7 @@ export class Db {
   }
 
   // ---- optimistic-concurrency goat edit ----
-  updateGoatParams(goatId: string, expectedVersion: number, fields: { name?: string; breed?: string; sex?: string; age_months?: number; tag_id?: string; active?: boolean; restriction?: string }): { ok: boolean; conflict?: boolean; notFound?: boolean; duplicateTag?: boolean } {
+  updateGoatParams(goatId: string, expectedVersion: number, fields: { name?: string; breed?: string; sex?: string; age_months?: number; tag_id?: string; active?: boolean; restriction?: string; pregnant?: boolean; days_pregnant?: number }): { ok: boolean; conflict?: boolean; notFound?: boolean; duplicateTag?: boolean } {
     const row = this.db.prepare("SELECT version FROM goats WHERE goat_id = ?").get(goatId) as { version: number } | undefined;
     if (!row) return { ok: false, notFound: true };
     if (row.version !== expectedVersion) return { ok: false, conflict: true };
@@ -699,11 +704,12 @@ export class Db {
     const map: Record<string, string> = {
       name: "name", breed: "breed", sex: "sex", age_months: "age_months",
       tag_id: "tag_id", active: "active", restriction: "restriction",
+      pregnant: "pregnant", days_pregnant: "days_pregnant",
     };
     for (const [k, col] of Object.entries(map)) {
       if ((fields as any)[k] !== undefined) {
         sets.push(`${col} = ?`);
-        vals.push(k === "active" ? ((fields as any)[k] ? 1 : 0) : (fields as any)[k]);
+        vals.push(k === "active" || k === "pregnant" ? ((fields as any)[k] ? 1 : 0) : (fields as any)[k]);
       }
     }
     try {
@@ -824,6 +830,8 @@ function rowToGoat(r: any): Goat & { version: number } {
     presence_status: r.presence_status,
     health_status: r.health_status,
     suspected_condition: r.suspected_condition,
+    pregnant: Boolean(r.pregnant),
+    days_pregnant: r.days_pregnant ?? 0,
     version: r.version ?? 1,
   };
 }

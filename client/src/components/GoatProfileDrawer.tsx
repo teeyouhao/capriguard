@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { apiGet, apiPatch, apiPost, type Alert, type ActionItem, type Goat, type HealthStatusOverride, type ProofOfLifeRecord, type ScanEvent, type AuditEntry, type PresenceVerification } from "../api";
 import { statusColor, Badge } from "../components/ui";
+import { GoatBreedBadge } from "../components/GoatBreedBadge";
 import { useAuth } from "../auth/AuthContext";
 import { motionTokens, prefersReducedMotion } from "../motion/tokens";
 
@@ -185,7 +186,10 @@ export function GoatProfile({ goatId, onClose, onEdited }: {
       {!hist && <p className="loading">Loading history…</p>}
       {hist && (
         <>
-          <h2>{hist.goat.goat_id} — {editing ? name : hist.goat.name}</h2>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+            <h2 style={{ margin: 0 }}>{hist.goat.goat_id} — {editing ? name : hist.goat.name}</h2>
+            <GoatBreedBadge breed={hist.goat.breed} size={22} showLabel />
+          </div>
 
           {/* Effective vs model status */}
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -202,6 +206,28 @@ export function GoatProfile({ goatId, onClose, onEdited }: {
             <p className="note">
               Source: manual override by {override.createdBy} at {new Date(override.createdAt).toLocaleString()} — “{override.reason}”
             </p>
+          )}
+
+          {hist.goat.pregnant && (
+            <div className={`gest-pred-box ${(150 - (hist.goat.days_pregnant ?? 0)) <= 7 ? "urgent" : ""}`} style={{ marginTop: 10 }}>
+              <div className="gest-pred-head">
+                <strong>Gestation: Day {hist.goat.days_pregnant ?? 0} / 150</strong>
+                <span className="preg-chip">
+                  {Math.max(0, 150 - (hist.goat.days_pregnant ?? 0)) <= 7
+                    ? `1-WEEK PRE-KIDDING ALERT (${Math.max(0, 150 - (hist.goat.days_pregnant ?? 0))}d left)`
+                    : `${Math.max(0, 150 - (hist.goat.days_pregnant ?? 0))}d to due date`}
+                </span>
+              </div>
+              <div style={{ height: 6, borderRadius: 999, background: "rgba(15,23,42,0.12)", overflow: "hidden", marginTop: 6 }}>
+                <div
+                  style={{
+                    height: "100%",
+                    width: `${Math.min(100, Math.round(((hist.goat.days_pregnant ?? 0) / 150) * 100))}%`,
+                    background: Math.max(0, 150 - (hist.goat.days_pregnant ?? 0)) <= 7 ? "#e11d48" : "#ec4899",
+                  }}
+                />
+              </div>
+            </div>
           )}
 
           {/* ---------- Identity (view / edit) ---------- */}

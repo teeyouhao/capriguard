@@ -27,6 +27,8 @@ export const goatSchema = z.object({
   presence_status: z.enum(["present", "overdue", "missing"]),
   health_status: z.enum(["healthy", "sick", "critical", "unknown"]),
   suspected_condition: z.enum(["none", "anemia", "orf", "pneumonia_risk", "unknown"]),
+  pregnant: z.boolean().optional(),
+  days_pregnant: z.number().int().min(0).max(180).optional(),
 });
 
 export const scanEventSchema = z.object({

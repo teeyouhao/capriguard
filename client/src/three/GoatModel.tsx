@@ -246,7 +246,7 @@ const liveGoatFacings = new Map<string, number>();
  * and a floating ID billboard. Clickable via group onClick.
  */
 export function GoatModel({ goat, index, selected, onClick, children, layout: layoutProp }: {
-  goat: Parameters<typeof statusColor>[0] & { breed?: string };
+  goat: Parameters<typeof statusColor>[0] & { breed?: string; pregnant?: boolean; days_pregnant?: number };
   index: number;
   selected: boolean;
   onClick: () => void;
@@ -414,6 +414,29 @@ export function GoatModel({ goat, index, selected, onClick, children, layout: la
           <mesh position={[0, 0.06, 0]} castShadow scale={[0.84 * spec.widthScale, 0.72, 1.32]}>
             <sphereGeometry args={[0.365, 16, 14]} />
             <primitive object={mats.secondary} attach="material" />
+          </mesh>
+        )}
+        {/* Pregnant big stomach (scales with gestation progress) */}
+        {goat.pregnant && (
+          <mesh
+            position={[0, -0.09, -0.05]}
+            castShadow
+            receiveShadow
+            scale={[
+              (1.22 + 0.28 * Math.min(1, (goat.days_pregnant ?? 90) / 150)) * spec.widthScale,
+              1.18 + 0.2 * Math.min(1, (goat.days_pregnant ?? 90) / 150),
+              1.32,
+            ]}
+          >
+            <sphereGeometry args={[0.37, 18, 16]} />
+            <primitive object={mats.primary} attach="material" />
+          </mesh>
+        )}
+        {/* Pre-kidding 1-week maternity aura (<= 7 days remaining) */}
+        {goat.pregnant && (goat.days_pregnant ?? 0) >= 143 && (
+          <mesh position={[0, -torsoY + 0.035, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.62, 0.76, 28]} />
+            <meshBasicMaterial color="#ec4899" transparent opacity={0.72} side={THREE.DoubleSide} />
           </mesh>
         )}
         {/* Udder */}

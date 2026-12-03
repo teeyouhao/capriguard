@@ -44,6 +44,8 @@ export interface Goat {
   presence_status: PresenceStatus;
   health_status: HealthStatus;
   suspected_condition: SuspectedCondition;
+  pregnant?: boolean;
+  days_pregnant?: number;
 }
 
 export interface ScanEvent {

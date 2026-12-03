@@ -4,6 +4,7 @@ import { apiGet, apiPost, apiDelete, type Alert, type ActionItem, type Goat, typ
 import { useAuth } from "../auth/AuthContext";
 import { statusColor, Badge, timeSince } from "../components/ui";
 import { GoatProfile as GoatProfileDrawer } from "../components/GoatProfileDrawer";
+import { GoatBreedBadge } from "../components/GoatBreedBadge";
 import { RevealOnce } from "../motion/components";
 import { motionTokens, prefersReducedMotion } from "../motion/tokens";
 
@@ -160,7 +161,11 @@ export default function VaultTab({ refreshKey }: { refreshKey: number }) {
           <RevealOnce key={g.goat_id} delay={Math.min(i * 0.035, 0.35)}>
           <div className="card" onClick={() => setSelected(g.goat_id)}>
             <h3>{g.goat_id} — {g.name}</h3>
-            <div className="sub">{g.tag_id} · {g.breed}</div>
+            <div className="sub" style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+              <span>{g.tag_id} ·</span>
+              <GoatBreedBadge breed={g.breed} size={16} showLabel />
+              {g.pregnant && <span className="preg-chip">Pregnant {g.days_pregnant ?? 0}d</span>}
+            </div>
             <div style={{ marginTop: 8, display: "flex", gap: 6, flexWrap: "wrap" }}>
               <Badge tone={statusColor(g)}>{g.presence_status}</Badge>
               <Badge tone={statusColor(g)}>{g.health_status}</Badge>

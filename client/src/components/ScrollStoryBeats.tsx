@@ -82,20 +82,33 @@ export function ScrollStoryBeats() {
                 TAG LOST · 12H MIA
               </motion.span>
             </div>
-            <svg viewBox="0 0 320 120" className="sim-radar-svg">
+            <svg viewBox="0 0 320 128" className="sim-radar-svg">
+              <defs>
+                {/* Crisp mini goat silhouette */}
+                <g id="mini-goat">
+                  <path d="M-8 1 L-8 -3 L-2 -3 L1 -7 L4 -7 L3 -9 L5 -8 L6 -6 L7 -5 L5 -3 L3 -3 L3 2 L2 2 L2 6 L0 6 L0 2 L-5 2 L-5 6 L-7 6 L-7 2 Z" />
+                </g>
+              </defs>
               <rect
-                x="14" y="16" width="180" height="88" rx="12"
+                x="14" y="16" width="180" height="94" rx="12"
                 fill="rgba(34,197,94,0.08)" stroke="#4ade80" strokeWidth="2" strokeDasharray="6 4"
               />
               <text x="26" y="34" fill="#86efac" fontSize="10" fontWeight="700">SAFE ZONE (29)</text>
-              <circle cx="55" cy="64" r="5" fill="#4ade80" />
-              <circle cx="82" cy="78" r="5" fill="#4ade80" />
-              <circle cx="110" cy="54" r="5" fill="#4ade80" />
-              <circle cx="145" cy="76" r="5" fill="#4ade80" />
+              <use href="#mini-goat" x="52" y="66" fill="#4ade80" />
+              <use href="#mini-goat" x="84" y="84" fill="#4ade80" />
+              <use href="#mini-goat" x="112" y="56" fill="#4ade80" />
+              <use href="#mini-goat" x="140" y="84" fill="#4ade80" />
+
+              {/* Drifting Goat G014 + Thief silhouette grabbing it */}
               <motion.g style={{ x: goatDriftX, y: goatDriftY }}>
-                <circle cx="152" cy="64" r="16" fill="none" stroke="#ef4444" strokeWidth="1.5" strokeDasharray="4 3" />
-                <circle cx="152" cy="64" r="6" fill="#ef4444" />
-                <text x="152" y="92" textAnchor="middle" fill="#fca5a5" fontSize="10" fontWeight="800">G014</text>
+                <circle cx="152" cy="66" r="20" fill="none" stroke="#ef4444" strokeWidth="1.5" strokeDasharray="4 3" />
+                <use href="#mini-goat" x="150" y="68" fill="#ef4444" transform="scale(1.25)" style={{ transformOrigin: "150px 68px" }} />
+                {/* Thief figure grabbing the goat */}
+                <motion.g style={{ opacity: alertOpacity }} transform="translate(168, 48)">
+                  <circle cx="6" cy="4" r="4" fill="#fca5a5" />
+                  <path d="M6 9 L6 21 M6 12 L-8 16 M6 12 L13 17 M6 21 L1 31 M6 21 L11 31" stroke="#fca5a5" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+                </motion.g>
+                <text x="152" y="99" textAnchor="middle" fill="#fca5a5" fontSize="10" fontWeight="800">G014</text>
               </motion.g>
             </svg>
           </div>
@@ -133,7 +146,7 @@ export function ScrollStoryBeats() {
             <motion.div className="vision-sweep-line" style={{ top: scanTop }} aria-hidden="true" />
             <motion.div
               className="ear-target-reticle"
-              style={{ left: "52%", top: "63%", scale: circleScale, opacity: circleOpacity }}
+              style={{ left: "44%", top: "63%", scale: circleScale, opacity: circleOpacity }}
             >
               <span className="reticle-ring" />
               <span className="reticle-tag">SICK EAR LESION · ILMU VISION</span>

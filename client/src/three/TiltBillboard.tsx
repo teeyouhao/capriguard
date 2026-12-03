@@ -46,14 +46,16 @@ export function TiltBillboard({ children, height = 0, groundOffset = 0.06 }: {
 
     // ── Flat pose orientation (the important part) ──
     // The camera's VIEW direction, projected onto the ground: where the user
-    // is looking FROM. Text "up" must point away from the camera so the flat
-    // label reads right-side-up from the camera's position.
+    // is looking FROM. Pointing local +Z toward -cam (back toward camera)
+    // ensures when rotX = -PI/2 tilts +Z skyward, text "+Y" points AWAY
+    // from the camera and reads right-side-up, never mirrored.
     const cam = camera.getWorldDirection(new THREE.Vector3());
-    const viewYaw = Math.atan2(cam.x, cam.z); // ground-projected view yaw
+    const viewYaw = Math.atan2(-cam.x, -cam.z);
 
     // ── Upright pose orientation ──
-    // Face the camera horizontally (classic billboard).
-    const faceYaw = Math.atan2(dx, dz) + Math.PI;
+    // Three.js <Text> faces +Z by default, so atan2(dx, dz) points +Z
+    // directly TOWARDS the camera (never + PI, which mirrors it).
+    const faceYaw = Math.atan2(dx, dz);
 
     // Blend yaw continuously between upright-facing and flat-view
     // orientations (both derived from the camera, so the label tracks the

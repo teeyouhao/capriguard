@@ -293,7 +293,7 @@ export function HardwareDemoPanel({ goats, weather, onWeatherOverride, onScanTri
               <div className="hw-body hw-story">
                 <div className="story-photos">
                   <img src="/media/jitra-farm.jpg" alt="Jitra Kedah goat farm" />
-                  <img src="/media/pilot-barn-1.jpg" alt="CapriGuard hardware pilot barn" />
+                  <img src="/media/story/a1.jpg" alt="CapriGuard pilot herd in Jitra" />
                 </div>
                 <h4>Jitra, Kedah Pilot · 300+ Jamnapari &amp; Blackberry Goats</h4>
                 <p>

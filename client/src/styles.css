@@ -2137,3 +2137,152 @@ h1.page-title { font-size: 22px; margin: 2px 0 14px; font-weight: 700; }
 .nav-logout:hover {
   color: var(--critical, #e5534b);
 }
+
+
+/* iot-web2-inspired Persistent Topbar, Hero & Photo Grid Chapters */
+.story-topbar {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(1080px, calc(100vw - 24px));
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(8, 17, 14, 0.72);
+  backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+.story-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: #fff; }
+.story-brand img { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
+.topbar-ilmu {
+  font-size: 10.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(53, 196, 111, 0.2);
+  color: #86efac;
+  border: 1px solid rgba(74, 222, 128, 0.4);
+}
+.story-topbar-right { display: flex; align-items: center; gap: 8px; }
+.topbar-langs { display: flex; gap: 2px; background: rgba(255, 255, 255, 0.08); padding: 3px; border-radius: 999px; }
+.topbar-langs button {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.topbar-langs button.active { background: #fff; color: #0f172a; }
+.topbar-judge-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.story-hero-centered { text-align: center; padding-top: 90px; }
+.hero-center-stack { max-width: 760px; display: flex; flex-direction: column; align-items: center; }
+.hero-mega-xl { font-size: clamp(46px, 7.5vw, 96px); line-height: 0.94; letter-spacing: -0.045em; }
+.hero-sub-center { max-width: 54ch; margin-bottom: 24px; }
+.hero-cta-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+.hero-main-cta { display: inline-flex; align-items: center; gap: 8px; padding: 13px 22px; border-radius: 12px; font-size: 15px; font-weight: 700; }
+.hero-ghost-btn {
+  padding: 13px 20px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+.chapter-media-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.chapter-media-grid img {
+  width: 100%;
+  height: 220px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+.chapter-media-grid .chapter-sticker {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 82px;
+  height: 82px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 12px;
+  padding: 6px;
+}
+.chapter-stamp {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #fff;
+  border: 2px solid #fff;
+  transform: rotate(-3deg);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+.chapter-stamp.warn { background: #dc2626; }
+.chapter-eyebrow {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #86efac;
+  margin-bottom: 6px;
+}
+.story-photo-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.story-photo-strip img {
+  width: 100%;
+  height: 150px;
+  object-fit: cover;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+@media (max-width: 720px) {
+  .story-photo-strip { grid-template-columns: 1fr 1fr; }
+  .topbar-ilmu { display: none; }
+}
+.story-finale-deck {
+  display: grid;
+  grid-template-columns: 1.1fr 0.95fr;
+  gap: 24px;
+  align-items: center;
+  background: rgba(10, 24, 19, 0.84);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 22px;
+  padding: 24px;
+}
+@media (max-width: 860px) {
+  .story-finale-deck { grid-template-columns: 1fr; }
+}
+.finale-copy h3 { margin: 0 0 10px; font-size: clamp(24px, 3vw, 34px); color: #fff; }
+.finale-copy p { margin: 0 0 14px; font-size: 14.5px; line-height: 1.6; color: rgba(226, 232, 240, 0.9); }

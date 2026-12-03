@@ -220,7 +220,17 @@ export class Db {
         .get() as { value: string } | undefined;
       if (existing?.value === dataset.metadata.version && this.db.prepare("SELECT COUNT(*) c FROM goats").get() !== undefined) {
         const count = (this.db.prepare("SELECT COUNT(*) AS c FROM goats").get() as { c: number }).c;
-        if (count === dataset.goats.length) return;
+        if (count === dataset.goats.length) {
+          // Ensure pregnant flags from updated dataset are synced if none are set yet
+          const pregCount = (this.db.prepare("SELECT COUNT(*) AS c FROM goats WHERE pregnant = 1").get() as { c: number }).c;
+          if (pregCount === 0) {
+            const upd = this.db.prepare("UPDATE goats SET sex = ?, pregnant = ?, days_pregnant = ? WHERE goat_id = ?");
+            for (const g of dataset.goats) {
+              if (g.pregnant) upd.run(g.sex, 1, g.days_pregnant ?? 0, g.goat_id);
+            }
+          }
+          return;
+        }
       }
 
       this.db.exec("DELETE FROM proof_of_life_logs; DELETE FROM health_predictions; DELETE FROM scan_events; DELETE FROM action_items; DELETE FROM alerts; DELETE FROM goats;");

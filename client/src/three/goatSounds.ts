@@ -15,7 +15,9 @@ function audio(): AudioContext {
   return ctx;
 }
 
-const SOUNDS = ["/sounds/goat-bleat-a.mp3", "/sounds/goat-bleat-b.mp3", "/sounds/goat-bleat-c.mp3"];
+const HEALTHY_SOUNDS = ["/sounds/goat-healthy.mp3", "/sounds/goat-bleat-alt.mp3"];
+const SICK_SOUND = "/sounds/goat-sick.mp3";
+const CRITICAL_SOUND = "/sounds/goat-critical.mp3";
 
 const buffers = new Map<string, AudioBuffer>();
 async function loadBuffer(src: string, ac: AudioContext): Promise<AudioBuffer> {
@@ -47,27 +49,25 @@ function play(src: string, rate: number, gain: number, delay = 0): void {
 export type GoatMood = "healthy" | "sick" | "critical" | "missing" | "overdue" | "unknown";
 
 export function playGoatSound(mood: GoatMood): void {
-  // Cycle through the three recordings for variety.
-  const pick = SOUNDS[Math.floor(Math.random() * SOUNDS.length)];
+  const healthyPick = HEALTHY_SOUNDS[Math.floor(Math.random() * HEALTHY_SOUNDS.length)];
   switch (mood) {
     case "healthy":
-      play(pick, 1.0, 0.9);
+      play(healthyPick, 1.0, 0.85);
       break;
     case "overdue":
-      play(pick, 0.85, 0.75);
+      play(healthyPick, 0.88, 0.72);
       break;
     case "sick":
-      play(pick, 0.65, 0.6);
+      play(SICK_SOUND, 0.96, 0.85);
       break;
     case "critical":
-      play(pick, 1.1, 0.9);
-      play(pick, 0.9, 0.8, 0.45);
+      play(CRITICAL_SOUND, 1.04, 0.92);
       break;
     case "missing":
-      play(pick, 0.7, 0.35);
+      play(healthyPick, 0.72, 0.35);
       break;
     case "unknown":
-      play(pick, 0.5, 0.4);
+      play(SICK_SOUND, 0.78, 0.45);
       break;
   }
 }

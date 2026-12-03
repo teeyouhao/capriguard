@@ -14,6 +14,7 @@ interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
   login: (username: string, password: string, language?: AppLanguage) => Promise<{ ok: boolean; error?: string }>;
+  loginAsJudge: (language?: AppLanguage) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   canEditGoat: boolean;
   canAcknowledge: boolean;
@@ -26,6 +27,7 @@ const AuthContext = createContext<AuthContextValue>({
   user: null,
   loading: true,
   login: async () => ({ ok: false }),
+  loginAsJudge: async () => ({ ok: false }),
   logout: async () => {},
   canEditGoat: false,
   canAcknowledge: false,
@@ -67,6 +69,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  async function loginAsJudge(chosen?: AppLanguage): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const d = await apiPost<{ user: AuthUser }>("/auth/judge-pass");
+      setUser(d.user);
+      const lang = chosen ?? "en";
+      try {
+        const u = await apiPost<{ language: AppLanguage }>("/auth/language", { language: lang });
+        setLanguageState(u.language);
+      } catch { setLanguageState(lang); }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Could not start Judge Showcase session." };
+    }
+  }
+
   async function setLanguage(l: AppLanguage): Promise<void> {
     setLanguageState(l);
     setUser((u) => (u ? { ...u, language: l } : u));
@@ -83,7 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const canAcknowledge = user?.role === "owner" || user?.role === "supervisor";
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, canEditGoat, canAcknowledge, language, setLanguage }}>
+    <AuthContext.Provider value={{ user, loading, login, loginAsJudge, logout, canEditGoat, canAcknowledge, language, setLanguage }}>
       {children}
     </AuthContext.Provider>
   );

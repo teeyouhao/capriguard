@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { apiGet, type FarmSummary, type Goat, type SupervisorAnswer } from "../api";
 import { GoatPanel, statusColor } from "../components/ui";
 import SupervisorChat from "../components/SupervisorChat";
+import { HardwareDemoPanel } from "../components/HardwareDemoPanel";
 import { TutorialOverlay } from "../components/TutorialOverlay";
 import { SceneErrorBoundary } from "../components/SceneErrorBoundary";
 import { computeSkyState, DayNightSky, WeatherEffects, DriftingClouds, type Weather } from "../three/DayNightSky";
@@ -149,6 +150,7 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
     label: "Live · Loading",
     temperature_c: null,
   });
+  const [weatherOverride, setWeatherOverride] = useState<Weather | null>(null);
   const [muted, setMuted] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(
@@ -330,7 +332,7 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
       {godViewActive && (
         <div className="god-legend" role="note" aria-label="Zone legend">
           <strong>Zone legend</strong>
-          <div><span className="legend-dot" style={{ background: "var(--success)" }} /> Pastures A/B/C (Healthy) · {goats.filter((g) => getGoatZone(g) === "healthy").length}</div>
+          <div><span className="legend-dot" style={{ background: "var(--success)" }} /> Pastures A/B/C/D (Healthy) · {goats.filter((g) => getGoatZone(g) === "healthy").length}</div>
           <div><span className="legend-dot" style={{ background: "var(--warning)" }} /> Fever Ward · {goats.filter((g) => getGoatZone(g) === "sick").length}</div>
           <div><span className="legend-dot" style={{ background: "var(--critical)" }} /> Critical ICU · {goats.filter((g) => getGoatZone(g) === "critical").length}</div>
           <div><span className="legend-dot" style={{ background: "var(--text-secondary)" }} /> Outside · {goats.filter((g) => getGoatZone(g) === "outside").length}</div>
@@ -390,7 +392,7 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
               onSelectGoat={handleSelectGoat}
               onOpenSupervisor={handleOpenChat}
               now={now}
-              weather={weather}
+              weather={weatherOverride ?? weather}
               supervisorState={supervisorState}
               supervisorGesture={supervisorGesture}
               highlightedGoats={highlightedGoats}
@@ -403,6 +405,15 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
       </Canvas>
 
       {selected && <GoatPanel goatId={selected} onClose={() => { setSelected(null); setCameraState((s) => ({ ...s, temporaryView: null })); }} />}
+      <HardwareDemoPanel
+        goats={goats}
+        weather={weatherOverride ?? weather}
+        onWeatherOverride={setWeatherOverride}
+        onScanTriggered={(id) => {
+          setHighlightedGoats(new Set([id]));
+          handleSelectGoat(id);
+        }}
+      />
       {chatOpen && (
         <SupervisorChat
           onClose={handleCloseChat}

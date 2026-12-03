@@ -104,14 +104,17 @@ export function FarmCameraController({ mode, controls, onRequestDone }: {
         };
       }
       if (mode.type === "goatFocus") {
-        // Face-on closeup, following the reference dashboard's approach:
-        // camera sits along the goat's facing direction and looks at head
-        // height, so the head fills the shot while the goat stands static.
+        // Face-on closeup shifted left of viewport center so the right-side
+        // GoatPanel drawer never covers the selected goat.
         const [x, y, z] = mode.position;
         const rotY = mode.facing ?? 0;
-        const offset = new THREE.Vector3(Math.sin(rotY), 0.2, Math.cos(rotY)).normalize();
-        dest.current.set(x + offset.x * 3.1, y + 1.15, z + offset.z * 3.1);
-        destLook.current.set(x, y + 0.95, z);
+        const offset = new THREE.Vector3(Math.sin(rotY), 0.24, Math.cos(rotY)).normalize();
+        const camPos = new THREE.Vector3(x + offset.x * 3.7, y + 1.25, z + offset.z * 3.7);
+        const toGoat = new THREE.Vector3(x - camPos.x, 0, z - camPos.z).normalize();
+        const right = new THREE.Vector3().crossVectors(toGoat, new THREE.Vector3(0, 1, 0)).normalize();
+        // Look slightly to the right of the goat -> goat appears in the left unobstructed area.
+        dest.current.copy(camPos).addScaledVector(right, 0.45);
+        destLook.current.set(x + right.x * 0.9, y + 0.85, z + right.z * 0.9);
       } else {
         const [sx, , sz] = mode.supervisorPosition;
         const dir = new THREE.Vector3(sx, 0, sz).normalize();

@@ -336,20 +336,58 @@ describe("scan ingestion", () => {
   });
 });
 
+async function askSupervisor(question: string): Promise<any> {
+  const res = await fetch(`${baseUrl}/api/supervisor/chat`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: ownerCookie },
+    body: JSON.stringify({ question, session_id: "test-session-1" }),
+  });
+  const raw = await res.text();
+  const doneMatch = raw.match(/event: done\ndata: (.+)\n/);
+  if (!doneMatch) throw new Error(`Missing SSE done event: ${raw}`);
+  return JSON.parse(doneMatch[1]).answer;
+}
+
 describe("supervisor", () => {
   it("answers presence questions from records", async () => {
-    const { json } = await api("POST", "/api/supervisor/chat", { question: "How many goats are present?" });
+    const json = await askSupervisor("How many goats are present?");
     expect(json.supported).toBe(true);
     expect(json.answer).toMatch(/2[89] of 30/);
     expect(json.sources.length).toBeGreaterThan(0);
   });
   it("explains a goat classification", async () => {
-    const { json } = await api("POST", "/api/supervisor/chat", { question: "Why was G014 classified as critical?" });
+    const json = await askSupervisor("Why was G014 classified as critical?");
     expect(json.answer).toMatch(/G014/);
     expect(json.answer).toMatch(/Last Scan|missing|screening/i);
   });
   it("returns a safe fallback for unsupported questions", async () => {
-    const { json } = await api("POST", "/api/supervisor/chat", { question: "What is the weather on Mars?" });
+    const json = await askSupervisor("What is the weather on Mars?");
     expect(json.supported).toBe(false);
+  });
+});
+
+describe("hackathon showcase & field endpoints", () => {
+  it("issues a judge showcase session via one-click judge-pass", async () => {
+    const res = await fetch(`${baseUrl}/api/auth/judge-pass`, { method: "POST" });
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.user.username).toBe("judge-showcase");
+    expect(data.user.role).toBe("supervisor");
+    expect(res.headers.get("set-cookie")).toContain("capriguard_session=");
+  });
+
+  it("records and lists PDPA-safe field checkins", async () => {
+    const { status, json } = await api("POST", "/api/field/checkin", {
+      goat_id: "G001",
+      operator_alias: "Farmer A (Jitra)",
+      observation: "Eating normally at Trough-01, bright eyes.",
+      status_seen: "healthy",
+      consent_confirmed: true,
+    });
+    expect(status).toBe(200);
+    expect(json.checkin.goat_id).toBe("G001");
+    const list = await api("GET", "/api/field/checkins");
+    expect(list.status).toBe(200);
+    expect(list.json.total).toBeGreaterThanOrEqual(1);
   });
 });

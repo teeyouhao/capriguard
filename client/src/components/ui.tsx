@@ -25,15 +25,48 @@ export function GoatPanel({ goatId, onClose, datasetNow }: { goatId: string; onC
   const [goat, setGoat] = useState<Goat | null>(null);
   const [latest, setLatest] = useState<ScanEvent | null>(null);
   const [error, setError] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
 
   useEffect(() => {
     apiGet<{ goat: Goat; latest_scan: ScanEvent | null }>(`/goats/${goatId}`)
       .then((d) => { setGoat(d.goat); setLatest(d.latest_scan); })
       .catch(() => setError(true));
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
   }, [goatId]);
+
+  function toggleSpeak(text: string) {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.rate = 0.92;
+    utter.onend = () => setSpeaking(false);
+    utter.onerror = () => setSpeaking(false);
+    setSpeaking(true);
+    window.speechSynthesis.speak(utter);
+  }
 
   if (error) return <div className="drawer"><button className="close" onClick={onClose}>×</button><p className="error">Failed to load goat.</p></div>;
   if (!goat) return <div className="drawer"><button className="close" onClick={onClose}>×</button><p className="loading">Loading…</p></div>;
+
+  const recommendedAction =
+    goat.health_status === "critical" ? "Arrange veterinary inspection immediately." :
+    goat.health_status === "sick" ? "Arrange veterinary inspection." :
+    goat.presence_status === "missing" ? "Inspect the enclosure and verify the scanning station. MIA is not proof of theft." :
+    goat.presence_status === "overdue" ? "Encourage a visit to the scanning station." :
+    "No action required.";
+
+  const spokenSummary = `Goat ${goat.name}, ID ${goat.goat_id}. Health status: ${goat.health_status}. Presence: ${goat.presence_status}. ${
+    latest?.temperature_c != null ? `Temperature ${latest.temperature_c.toFixed(1)} degrees Celsius. ` : ""
+  }Recommended action: ${recommendedAction}`;
 
   const c = latest?.confidence_scores;
   const confRows = c
@@ -46,13 +79,22 @@ export function GoatPanel({ goatId, onClose, datasetNow }: { goatId: string; onC
     : [];
 
   return (
-    <div className="drawer" aria-label={`Goat ${goat.goat_id}`}>
+    <div className="drawer goat-drawer" aria-label={`Goat ${goat.goat_id}`}>
       <button className="close" onClick={onClose} aria-label="Close">×</button>
       <h2>{goat.goat_id} — {goat.name}</h2>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
         <Badge tone={statusColor(goat)}>{goat.presence_status.toUpperCase()}</Badge>
         <Badge tone={statusColor(goat)}>{goat.health_status.toUpperCase()}</Badge>
         {goat.suspected_condition !== "none" && <Badge tone="amber">Suspected {goat.suspected_condition.replace("_", " ")}</Badge>}
+        <button
+          type="button"
+          className={`act listen-btn ${speaking ? "active" : ""}`}
+          onClick={() => toggleSpeak(spokenSummary)}
+          aria-label={speaking ? "Stop reading aloud" : "Listen to goat summary"}
+        >
+          <span className="material-symbols-rounded" aria-hidden="true">{speaking ? "stop_circle" : "volume_up"}</span>
+          {speaking ? "Stop" : "Listen"}
+        </button>
       </div>
 
       <dl className="kv">

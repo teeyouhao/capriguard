@@ -14,8 +14,7 @@ interface TutorialStep {
  * Live guided tour — NO screenshots. Each step measures the REAL element in
  * the running app (by CSS selector), draws a highlight ring + bouncing
  * pointing finger at its actual on-screen position, and the caption card
- * sits beside it. Because it reads live geometry, it always matches the
- * current scene, layout and viewport exactly.
+ * sits beside it without overlapping the target or falling behind the dim.
  */
 const STEPS: TutorialStep[] = [
   {
@@ -34,7 +33,7 @@ const STEPS: TutorialStep[] = [
     selector: ".fab",
     title: "3 · Ask the Supervisor",
     body: "Press this green chat button to talk to the Farm Supervisor. He answers from your farm records in your chosen language.",
-    placement: "top",
+    placement: "bottom",
   },
   {
     selector: ".nav-dock",
@@ -46,13 +45,13 @@ const STEPS: TutorialStep[] = [
     selector: "canvas",
     title: "5 · Explore the farm",
     body: "Drag to orbit, scroll to zoom. Click any goat to fly to its face and see its details. Each pen holds one breed.",
-    placement: "top",
+    placement: "bottom",
   },
 ];
 
 interface Rect { x: number; y: number; w: number; h: number }
 
-/** Measure an element (viewport coords, clamped to screen). */
+/** Measure an element (viewport coords). */
 function measureSelector(sel: string): Rect | null {
   const el = document.querySelector(sel);
   if (!el) return null;
@@ -67,15 +66,12 @@ export function TutorialOverlay({ onClose }: { onClose: () => void }) {
   const s = STEPS[step];
   const last = step === STEPS.length - 1;
 
-  // Track the live element geometry every frame so the highlight follows
-  // layout changes (drawer open, viewport resize, canvas reflow).
   useLayoutEffect(() => {
     let alive = true;
     const track = () => {
       if (!alive) return;
       setTarget((prev) => {
         const next = measureSelector(s?.selector ?? "");
-        // Shallow-compare to avoid re-render churn every frame.
         if (prev && next && Math.abs(prev.x - next.x) < 0.5 && Math.abs(prev.y - next.y) < 0.5 &&
             Math.abs(prev.w - next.w) < 0.5 && Math.abs(prev.h - next.h) < 0.5) return prev;
         return next;
@@ -88,49 +84,83 @@ export function TutorialOverlay({ onClose }: { onClose: () => void }) {
 
   if (!s) return null;
 
-  // Finger anchor point (element center, or screen bottom-center fallback).
-  const pt = target
-    ? { x: target.x + target.w / 2, y: target.y + target.h / 2 }
-    : { x: window.innerWidth / 2, y: window.innerHeight / 2 };
-  const vw = window.innerWidth, vh = window.innerHeight;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const isFullCanvas = Boolean(target && target.w > vw * 0.85 && target.h > vh * 0.85);
 
-  // Card placement: try the preferred side, fall toward screen centre.
-  const cardW = Math.min(360, vw - 32);
-  let cx = vw / 2, cy = vh / 2;
-  if (target) {
-    const pad = 18;
-    if (s.placement === "left" || s.placement === "right") {
-      cy = Math.min(vh - 130, Math.max(120, pt.y));
-      cx = s.placement === "left" ? Math.max(16, target.x - cardW - pad) : Math.min(vw - cardW - 16, target.x + target.w + pad);
+  // For full-canvas step, focus on a neat central farm spotlight instead of the entire viewport.
+  const spotlightRect: Rect | null = !target
+    ? null
+    : isFullCanvas
+      ? { x: vw * 0.28, y: vh * 0.24, w: vw * 0.44, h: vh * 0.44 }
+      : target;
+
+  // Finger anchor: point at the lower-center of the target (or center of central farm spotlight)
+  // so the fingertip points at the control without obscuring its label.
+  const pt = spotlightRect
+    ? {
+        x: spotlightRect.x + spotlightRect.w / 2,
+        y: isFullCanvas
+          ? spotlightRect.y + spotlightRect.h / 2
+          : Math.min(vh - 28, spotlightRect.y + spotlightRect.h * 0.78),
+      }
+    : { x: vw / 2, y: vh / 2 };
+
+  // Card placement: collision-aware so it never overlaps the target or clips off-screen.
+  const cardW = Math.min(370, vw - 32);
+  const estCardH = 215;
+  const pad = 20;
+  let cx = (vw - cardW) / 2;
+  let cy = (vh - estCardH) / 2;
+
+  if (spotlightRect && !isFullCanvas) {
+    let place = s.placement ?? "bottom";
+    if (place === "top" && spotlightRect.y - estCardH - pad < 16) place = "bottom";
+    if (place === "bottom" && spotlightRect.y + spotlightRect.h + pad + estCardH > vh - 16) place = "top";
+    if (place === "left" && spotlightRect.x - cardW - pad < 16) place = "bottom";
+    if (place === "right" && spotlightRect.x + spotlightRect.w + pad + cardW > vw - 16) place = "bottom";
+
+    if (place === "left") {
+      cx = Math.max(16, spotlightRect.x - cardW - pad);
+      cy = Math.min(vh - estCardH - 16, Math.max(16, spotlightRect.y));
+    } else if (place === "right") {
+      cx = Math.min(vw - cardW - 16, spotlightRect.x + spotlightRect.w + pad);
+      cy = Math.min(vh - estCardH - 16, Math.max(16, spotlightRect.y));
+    } else if (place === "top") {
+      cx = Math.min(vw - cardW - 16, Math.max(16, pt.x - cardW / 2));
+      cy = Math.max(16, spotlightRect.y - estCardH - pad);
     } else {
       cx = Math.min(vw - cardW - 16, Math.max(16, pt.x - cardW / 2));
-      cy = s.placement === "top" ? Math.max(16, target.y - 190 - pad) : Math.min(vh - 200, target.y + target.h + pad);
+      cy = Math.min(vh - estCardH - 16, spotlightRect.y + spotlightRect.h + pad);
     }
+  } else if (isFullCanvas) {
+    cx = (vw - cardW) / 2;
+    cy = Math.max(16, vh - estCardH - 110);
   }
 
   return (
-    <div className="tutorial-overlay live" role="dialog" aria-modal="true" aria-label="How to use CapriGuard">
-      {/* Dim everything except the highlighted element: a cut-out shadow
-          ring drawn around the live element's true rectangle. */}
-      {target && (
+    <div className="tutorial-overlay live" role="dialog" aria-modal="false" aria-label="How to use CapriGuard">
+      {spotlightRect && (
         <div
           className="tutorial-spotlight"
           style={{
-            left: `${target.x - 10}px`, top: `${target.y - 10}px`,
-            width: `${target.w + 20}px`, height: `${target.h + 20}px`,
+            left: `${spotlightRect.x - 8}px`,
+            top: `${spotlightRect.y - 8}px`,
+            width: `${spotlightRect.w + 16}px`,
+            height: `${spotlightRect.h + 16}px`,
           }}
           aria-hidden="true"
         />
       )}
 
-      {/* Guiding finger at the live element */}
+      {/* Guiding finger — pointer-events: none so clicks pass straight through to the highlighted UI */}
       <span
         className="material-symbols-rounded tutorial-finger"
         style={{ left: `${pt.x}px`, top: `${pt.y}px`, position: "fixed" }}
         aria-hidden="true"
       >touch_app</span>
 
-      {/* Caption card */}
+      {/* Caption card — sits above spotlight dim (z-index: 503) */}
       <div className="tutorial-card live-card" style={{ left: cx, top: cy, width: cardW }}>
         <div className="tutorial-head">
           <h2>How to use CapriGuard</h2>

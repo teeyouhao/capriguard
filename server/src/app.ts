@@ -1,5 +1,7 @@
 import express from "express";
 import cors from "cors";
+import fs from "node:fs";
+import path from "node:path";
 import type { Db } from "./db.js";
 import type { Clock } from "./clock.js";
 import type { EventBus } from "./events.js";
@@ -9,6 +11,7 @@ import { MockScanSource } from "./providers.js";
 import type { SupervisorProvider, ScanSource } from "./types.js";
 import type { WeatherService } from "./weather.js";
 import { translateAnswerText } from "./translate.js";
+import { IlmuClient } from "./ilmu.js";
 import {
   AuthService, canEditGoat, canOverrideHealth, canAcknowledgeAlerts,
   canCompleteActions, canVerifyPresence, canView, type SessionUser, type UserRole,
@@ -26,14 +29,16 @@ export interface AppDeps {
   lowConfidenceThreshold: number;
   auth: AuthService;
   weather: WeatherService;
+  ilmu?: IlmuClient;
 }
 
 export function createApp(deps: AppDeps) {
   const app = express();
   app.use(cors({ origin: true, credentials: true }));
-  app.use(express.json());
+  app.use(express.json({ limit: "8mb" }));
 
   const { db, clock, bus, mia, orchestrator, supervisor, scanSource, auth, weather } = deps;
+  const ilmu = deps.ilmu ?? new IlmuClient();
 
   const ok = (res: express.Response, data: unknown) => res.json(data);
   const notFound = (res: express.Response, what: string) =>
@@ -112,6 +117,14 @@ export function createApp(deps: AppDeps) {
     } catch (err) {
       badRequest(res, err);
     }
+  });
+
+  /** One-click Judge / Demo Showcase entry (grants supervisor sandbox access without exposing credentials). */
+  app.post("/api/auth/judge-pass", (_req, res) => {
+    const demoUser: SessionUser = { id: 0, username: "judge-showcase", role: "supervisor" };
+    const { token, maxAgeMs } = auth.createSession(demoUser);
+    setSessionCookie(res, token, maxAgeMs);
+    ok(res, { user: { username: demoUser.username, role: demoUser.role, language: "en" } });
   });
 
   app.post("/api/auth/logout", (req, res) => {
@@ -687,8 +700,9 @@ export function createApp(deps: AppDeps) {
       // Answer renders in the operator's saved language; stored verbatim
       // English stays queryable, only the streamed text is translated.
       const lang = (db.getUserLanguage(user.username) ?? "en") as "en" | "zh" | "ms";
-      const ans = await supervisor.answer(question, farmContext());
-      const fullText = lang === "en"
+      const ans = await supervisor.answer(question, farmContext(), { lang });
+      const usedNativeIlmu = Boolean(ans.modelUsed && ans.modelUsed !== "rule-based-fallback");
+      const fullText = lang === "en" || usedNativeIlmu
         ? (ans.text ?? ans.answer ?? "")
         : translateAnswerText(ans.text ?? ans.answer ?? "", lang);
       const answerJson = JSON.stringify(ans);
@@ -757,6 +771,99 @@ export function createApp(deps: AppDeps) {
     ok(res, { removed, question: lastQuestion ?? null });
   });
 
+  // --- ILMU Vision Screening (ilmu-vision-v1.3) ---
+  const visionSchema = z.object({
+    imageBase64: z.string().min(10).max(8_000_000),
+    mediaType: z.enum(["image/jpeg", "image/png", "image/webp"]).default("image/jpeg"),
+    goatId: z.string().max(32).optional(),
+    notes: z.string().max(400).optional(),
+  });
+
+  app.post("/api/vision/screen", async (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    try {
+      const input = visionSchema.parse(req.body);
+      const cleanBase64 = input.imageBase64.replace(/^data:image\/[a-z+]+;base64,/i, "");
+      const result = await ilmu.analyzeGoatImage({
+        imageBase64: cleanBase64,
+        mediaType: input.mediaType,
+        goatId: input.goatId,
+        notes: input.notes,
+      });
+      bus.publish(
+        "goat_status",
+        {
+          goat_id: input.goatId ?? null,
+          predicted_condition: result.predicted_condition,
+          model_version: result.model_version,
+        },
+        clock.now().toISOString()
+      );
+      ok(res, result);
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  // --- Real User Field Check-in (PDPA-safe 30-goat pilot proof log) ---
+  interface FieldCheckin {
+    id: string;
+    goat_id: string;
+    operator_alias: string;
+    observation: string;
+    status_seen: "healthy" | "needs_attention" | "verified_present";
+    consent_confirmed: boolean;
+    created_at: string;
+  }
+  const checkinPath = path.resolve("./data/field_checkins.json");
+  const loadCheckins = (): FieldCheckin[] => {
+    try {
+      if (fs.existsSync(checkinPath)) {
+        const parsed = JSON.parse(fs.readFileSync(checkinPath, "utf-8"));
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch { /* ignore read errors */ }
+    return [];
+  };
+  const fieldCheckins: FieldCheckin[] = loadCheckins();
+
+  app.get("/api/field/checkins", (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    ok(res, { checkins: fieldCheckins.slice(-50).reverse(), total: fieldCheckins.length });
+  });
+
+  const checkinSchema = z.object({
+    goat_id: z.string().min(1).max(32),
+    operator_alias: z.string().min(2).max(40),
+    observation: z.string().min(3).max(280),
+    status_seen: z.enum(["healthy", "needs_attention", "verified_present"]),
+    consent_confirmed: z.literal(true),
+  });
+
+  app.post("/api/field/checkin", (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    try {
+      const data = checkinSchema.parse(req.body);
+      const entry: FieldCheckin = {
+        id: `fc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        ...data,
+        created_at: new Date().toISOString(),
+      };
+      fieldCheckins.push(entry);
+      try {
+        fs.mkdirSync(path.dirname(checkinPath), { recursive: true });
+        fs.writeFileSync(checkinPath, JSON.stringify(fieldCheckins, null, 2));
+      } catch { /* non-fatal in read-only test envs */ }
+      bus.publish("action", { kind: "field_checkin", goat_id: entry.goat_id }, entry.created_at);
+      ok(res, { checkin: entry, total: fieldCheckins.length });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
   // --- Real-time events (SSE) ---
   app.get("/api/events", (req, res) => {
     res.writeHead(200, {
@@ -771,6 +878,17 @@ export function createApp(deps: AppDeps) {
     bus.on("event", listener);
     req.on("close", () => bus.off("event", listener));
   });
+
+  // Serve built client bundle in production (single-URL deployment)
+  const clientDist = [path.resolve("../client/dist"), path.resolve("./client/dist")].find((p) =>
+    fs.existsSync(path.join(p, "index.html"))
+  );
+  if (clientDist) {
+    app.use(express.static(clientDist));
+    app.get(/^(?!\/api(?:\/|$)|\/ws(?:\/|$)).*/, (_req, res) => {
+      res.sendFile(path.join(clientDist, "index.html"));
+    });
+  }
 
   return app;
 }

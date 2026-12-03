@@ -203,17 +203,16 @@ function clampToZone(v: number, center: number, half: number): number {
 export function pastureRoomForBreed(breed: string | undefined, goatId: string): FarmZoneDefinition {
   const b = (breed ?? "").toLowerCase();
   const rooms = [ZONE_DEFS[0], ZONE_DEFS[1], ZONE_DEFS[2], ZONE_DEFS[3]];
-  // Home paddock by breed.
+  // Home paddock by breed so all four healthy paddocks (A/B/C/D) are populated.
   let home: FarmZoneDefinition;
-  if (b.includes("jamnapari") && !b.includes("mix") && !b.includes("boer")) home = rooms[0];
-  else if (b.includes("jamnapari")) home = b.includes("boer") ? rooms[2] : rooms[0];
-  else if (b.includes("boer") || b.includes("blackberry") || b.includes("katjang") || b.includes("kacang")) home = b.includes("mix") ? rooms[2] : rooms[1];
+  if (b.includes("jamnapari") && !b.includes("boer")) home = rooms[0];
+  else if (b.includes("blackberry") || b.includes("katjang") || b.includes("kacang")) home = rooms[1];
   else home = rooms[2];
-  // Stable spread: ~1/2 stay in their breed paddock, ~1/2 mix in Pad D.
+  // Stable spread: ~3/4 stay in their breed paddock, ~1/4 rotate into Pad D.
   // All healthy goats are ALWAYS in a fenced room — never the open avenue.
-  const slot = hashGoatId(goatId) % 2;
-  if (slot === 0) return home;
-  return rooms[3];
+  const slot = hashGoatId(goatId) % 4;
+  if (slot === 0) return rooms[3];
+  return home;
 }
 
 /**

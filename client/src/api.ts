@@ -167,6 +167,31 @@ export interface SupervisorAnswer {
   answer: string;
   sources: string[];
   supported: boolean;
+  reasoningTrace?: string[];
+  modelUsed?: string;
+}
+
+export interface IlmuVisionResult {
+  predicted_condition: "none" | "anemia" | "orf" | "pneumonia_risk";
+  famacha_score: number | null;
+  confidence_scores: Record<string, number>;
+  image_quality_score: number;
+  requires_review: boolean;
+  observations: string[];
+  summary: string;
+  model_version: string;
+  disclaimer: string;
+  fallback?: boolean;
+}
+
+export interface FieldCheckin {
+  id: string;
+  goat_id: string;
+  operator_alias: string;
+  observation: string;
+  status_seen: "healthy" | "needs_attention" | "verified_present";
+  consent_confirmed: boolean;
+  created_at: string;
 }
 
 /* API helpers */

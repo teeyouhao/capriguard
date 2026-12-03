@@ -24,6 +24,16 @@ export function SupervisorAnswerView({ answer, onOpenGoat }: {
 
   return (
     <article className="supervisor-answer">
+      {(answer.modelUsed || (answer.reasoningTrace && answer.reasoningTrace.length > 0)) && (
+        <div className="reasoning-trace">
+          {answer.modelUsed && <span className="model-pill">{answer.modelUsed}</span>}
+          {answer.reasoningTrace?.map((step, i) => (
+            <span key={i} className="trace-step">
+              {i > 0 && <span aria-hidden="true">→</span>} {step}
+            </span>
+          ))}
+        </div>
+      )}
       {answer.title && <h3 style={{ margin: "0 0 4px", fontSize: 15 }}>{answer.title}</h3>}
       <p style={{ margin: "4px 0", fontSize: 13.5 }}>{answer.summary}</p>
 

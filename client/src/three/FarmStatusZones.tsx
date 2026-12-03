@@ -206,25 +206,34 @@ function ShadeCanopy({ zone }: { zone: FarmZoneDefinition }) {
   );
 }
 
-/** Room sign: colour-coded plate with label + role subtitle. Follows the
- *  camera (TiltBillboard): upright facing the camera normally, lying flat
- *  and camera-aligned in God View. */
+/** Room sign: text-only label (no rectangle plate). Follows the camera
+ *  (TiltBillboard): upright facing the camera normally, lying flat above
+ *  the pen and camera-aligned in God View. */
 function ZoneSign({ zone }: { zone: FarmZoneDefinition }) {
   return (
     <group position={[zone.center[0], 0, zone.center[1]]}>
-      <TiltBillboard height={5.0}>
-        <mesh>
-          <planeGeometry args={[4.4, 0.9]} />
-          <meshBasicMaterial color={zone.color} transparent opacity={0.92} side={THREE.DoubleSide} />
-        </mesh>
-        <mesh position={[0, 0, 0.01]}>
-          <planeGeometry args={[4.55, 1.05]} />
-          <meshBasicMaterial color="#ffffff" transparent opacity={0.25} side={THREE.DoubleSide} />
-        </mesh>
-        <Text position={[0, 0.18, 0.02]} fontSize={0.34} color="#ffffff" anchorX="center" outlineWidth={0.012} outlineColor="#1e2a30" fontWeight="bold">
+      <TiltBillboard height={4.2} groundOffset={2.6}>
+        <Text
+          position={[0, 0.24, 0]}
+          fontSize={0.56}
+          color="#ffffff"
+          anchorX="center"
+          anchorY="middle"
+          outlineWidth={0.055}
+          outlineColor="#0f172a"
+          fontWeight="bold"
+        >
           {zone.label}
         </Text>
-        <Text position={[0, -0.2, 0.02]} fontSize={0.17} color="#ffffff" anchorX="center">
+        <Text
+          position={[0, -0.26, 0]}
+          fontSize={0.28}
+          color="#f1f5f9"
+          anchorX="center"
+          anchorY="middle"
+          outlineWidth={0.035}
+          outlineColor="#0f172a"
+        >
           {zone.sub}
         </Text>
       </TiltBillboard>

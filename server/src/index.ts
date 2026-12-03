@@ -11,6 +11,7 @@ import { MiaEngine } from "./mia.js";
 import { ScanOrchestrator } from "./orchestrator.js";
 import { MockMLProvider, MockScanSource } from "./providers.js";
 import { RuleBasedSupervisorProvider } from "./supervisor.js";
+import { IlmuClient, IlmuSupervisorProvider } from "./ilmu.js";
 import { AuthService } from "./auth.js";
 import { WeatherService } from "./weather.js";
 import { validateDataset } from "./validation.js";
@@ -82,13 +83,17 @@ if (viewerUser && viewerPassword && !db.findUserByUsername(viewerUser)) {
   console.log(`Seeded viewer user "${viewerUser}" (role: viewer) from environment`);
 }
 
+const ilmuClient = new IlmuClient();
+const supervisorProvider = new IlmuSupervisorProvider(ilmuClient, new RuleBasedSupervisorProvider());
+
 const app = createApp({
   db,
   clock,
   bus,
   mia,
   orchestrator,
-  supervisor: new RuleBasedSupervisorProvider(),
+  supervisor: supervisorProvider,
+  ilmu: ilmuClient,
   scanSource: new MockScanSource(() => db.listGoats()[0]?.tag_id ?? "RFID-0001"),
   lowConfidenceThreshold: parseFloat(process.env.LOW_CONFIDENCE_THRESHOLD ?? "0.55"),
   auth: authService,

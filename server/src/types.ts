@@ -231,8 +231,16 @@ export interface SupervisorAnswer {
   answer: string;
   sources: string[];
   supported: boolean;
+  /** Optional explainable reasoning steps shown in the UI. */
+  reasoningTrace?: string[];
+  /** Model identifier that produced this answer (e.g. "ilmu-glm-5.3-flash"). */
+  modelUsed?: string;
+}
+
+export interface SupervisorOptions {
+  lang?: "en" | "ms" | "zh";
 }
 
 export interface SupervisorProvider {
-  answer(question: string, context: FarmContext): Promise<SupervisorAnswer>;
+  answer(question: string, context: FarmContext, opts?: SupervisorOptions): Promise<SupervisorAnswer>;
 }

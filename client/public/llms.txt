@@ -1,0 +1,12 @@
+# CapriGuard
+
+> AI + IoT spatial livestock intelligence from Malaysia, built with ILMUcode (ilmu-vision-v1.3 + ilmu-glm-5.3-flash).
+
+## Key Facts
+- Pilot context: 300+ Jamnapari and Blackberry goats in Jitra, Kedah, Malaysia (30-goat digital twin active in demo).
+- Market pain point: Malaysia imports 90.7% of its mutton and 82.6% of its beef (DOSM 2025).
+- Hardware pipeline: Smart Trough (RFID tag reader + thermal sensor + eyelid/muzzle camera).
+- Temperature thresholds: 38.5–39.7 °C normal; >40.0 °C fever alert.
+- MIA thresholds: >8h without RFID scan = overdue; >12h = missing (MIA) alert.
+- AI models: `ilmu-vision-v1.3` (image screening) and `ilmu-glm-5.3-flash` (grounded bilingual EN/BM/ZH supervisor).
+- Medical disclaimer: Screening only, never a veterinary diagnosis.

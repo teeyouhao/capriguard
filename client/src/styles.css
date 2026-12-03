@@ -1545,10 +1545,15 @@ h1.page-title { font-size: 22px; margin: 2px 0 14px; font-weight: 700; }
   z-index: 2;
   max-width: 440px;
   width: 100%;
+  color: #0f172a;
   background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(22px) saturate(1.4);
   border: 1px solid rgba(255, 255, 255, 0.65);
   box-shadow: 0 28px 70px rgba(0, 0, 0, 0.38);
+}
+.login-card-glass h1,
+.login-card-glass h2 {
+  color: #0f172a;
 }
 .login-ilmu-badge {
   display: inline-flex;
@@ -2321,8 +2326,9 @@ h1.page-title { font-size: 22px; margin: 2px 0 14px; font-weight: 700; }
 }
 .disease-main-photo {
   width: 100%;
-  height: 270px;
+  height: 310px;
   object-fit: cover;
+  object-position: center 78%;
   display: block;
 }
 .vision-sweep-line {

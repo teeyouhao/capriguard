@@ -2798,6 +2798,17 @@ h1.page-title { font-size: 22px; margin: 2px 0 14px; font-weight: 700; }
   align-items: center;
   gap: 6px;
 }
+.cc-form-grid label.consent-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.cc-form-grid label.consent-check input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
 .gest-pred-enhanced {
   border-radius: 14px;
   padding: 14px;

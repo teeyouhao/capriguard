@@ -24,10 +24,10 @@ export const motionTokens = {
 };
 
 /** Navigation order for direction-aware page transitions. */
-export const navigationOrder: Record<"farm" | "vault" | "insights", number> = {
+export const navigationOrder: Record<"farm" | "insights" | "control", number> = {
   farm: 0,
-  vault: 1,
-  insights: 2,
+  insights: 1,
+  control: 2,
 };
 
 export function directionFor(from: string, to: string): 1 | -1 {

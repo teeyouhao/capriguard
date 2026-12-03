@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import FarmTab from "./tabs/FarmTab";
-import VaultTab from "./tabs/VaultTab";
+import ControlTab from "./tabs/ControlTab";
 import InsightsTab from "./tabs/InsightsTab";
 import LoginPage from "./auth/LoginPage";
 import { FloatingNavigation, type Tab } from "./components/FloatingNavigation";
@@ -32,7 +32,7 @@ function PublicOnly({ children }: { children: React.ReactNode }) {
 function MainApp() {
   const location = useLocation();
   const navigate = useNavigate();
-  const tab: Tab = location.pathname === "/vault" ? "vault" : location.pathname === "/insights" ? "insights" : "farm";
+  const tab: Tab = location.pathname === "/control" ? "control" : location.pathname === "/insights" ? "insights" : "farm";
   const [summary, setSummary] = useState<FarmSummary | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const reduced = useRef(prefersReducedMotion()).current;
@@ -79,14 +79,14 @@ function MainApp() {
         </div>
 
         <AnimatePresence initial={false} mode="wait">
-          {tab === "vault" && (
-            <motion.div key="vault" className="page-holder" {...variants}>
-              <VaultTab refreshKey={refreshKey} />
-            </motion.div>
-          )}
           {tab === "insights" && (
             <motion.div key="insights" className="page-holder" {...variants}>
               <InsightsTab summary={summary} refreshKey={refreshKey} onDone={() => setRefreshKey((k) => k + 1)} />
+            </motion.div>
+          )}
+          {tab === "control" && (
+            <motion.div key="control" className="page-holder" {...variants}>
+              <ControlTab refreshKey={refreshKey} onDone={() => setRefreshKey((k) => k + 1)} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -106,8 +106,9 @@ export default function App() {
         <Routes>
           <Route path="/login" element={<PublicOnly><LoginPage /></PublicOnly>} />
           <Route path="/farm" element={<RequireAuth><MainApp /></RequireAuth>} />
-          <Route path="/vault" element={<RequireAuth><MainApp /></RequireAuth>} />
+          <Route path="/vault" element={<Navigate to="/insights" replace />} />
           <Route path="/insights" element={<RequireAuth><MainApp /></RequireAuth>} />
+          <Route path="/control" element={<RequireAuth><MainApp /></RequireAuth>} />
           <Route path="/" element={<RequireAuth><MainApp /></RequireAuth>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

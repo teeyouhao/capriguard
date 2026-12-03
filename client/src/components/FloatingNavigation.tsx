@@ -4,7 +4,7 @@ import { apiGet } from "../api";
 import { useAuth } from "../auth/AuthContext";
 import { motionTokens } from "../motion/tokens";
 
-export type Tab = "farm" | "vault" | "insights";
+export type Tab = "farm" | "insights" | "control";
 
 /** Compact floating dock with one shared liquid bubble behind the active item. */
 export function FloatingNavigation({ tab, onChange }: {
@@ -31,8 +31,8 @@ export function FloatingNavigation({ tab, onChange }: {
 
   const items = [
     { id: "farm" as Tab, label: "Farm", icon: <BarnIcon /> },
-    { id: "vault" as Tab, label: "Vault", icon: <VaultIcon /> },
     { id: "insights" as Tab, label: "Insights", icon: <PulseIcon />, badge: alertCount },
+    { id: "control" as Tab, label: "Control", icon: <ControlIcon /> },
   ];
 
   return (
@@ -134,12 +134,13 @@ function BarnIcon() {
     </svg>
   );
 }
-function VaultIcon() {
+function ControlIcon() {
   return (
     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <ellipse cx="12" cy="5" rx="8" ry="3" />
-      <path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5" />
-      <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" />
+      <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
+      <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
+      <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
+      <line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
     </svg>
   );
 }

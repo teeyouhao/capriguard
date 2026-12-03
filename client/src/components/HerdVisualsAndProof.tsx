@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { apiGet, apiPost, type FarmSummary, type FieldCheckin, type Goat } from "../api";
 import { GoatBreedBadge, breedTone } from "./GoatBreedBadge";
-import { GoatControlCenter } from "./GoatControlCenter";
 import { GoatProfile } from "./GoatProfileDrawer";
 
 export function HerdVisualsAndProof({
@@ -151,14 +150,14 @@ export function HerdVisualsAndProof({
           </div>
         </div>
 
-        {/* 2. Unified "Goats" Card (Matrix + Vault Filters + Breed Gradient Icons) */}
+        {/* 2. Unified "Goats" Card (Matrix + Vault Filters + Breed Head Icons) */}
         <div className="viz-card viz-card-goats">
           <div className="viz-card-head">
-            <h3>Goats</h3>
+            <h3>Goats ({filteredGoats.length}/{goats.length})</h3>
             <div className="breed-legend-row">
-              <GoatBreedBadge breed="Jamnapari" size={16} showLabel />
-              <GoatBreedBadge breed="Blackberry" size={16} showLabel />
-              <GoatBreedBadge breed="Jamnapari Mix" size={16} showLabel />
+              <GoatBreedBadge breed="Jamnapari" size={22} showLabel />
+              <GoatBreedBadge breed="Blackberry" size={22} showLabel />
+              <GoatBreedBadge breed="Jamnapari Mix" size={22} showLabel />
             </div>
           </div>
 
@@ -189,7 +188,7 @@ export function HerdVisualsAndProof({
             </select>
             <label className="pregnant-toggle">
               <input type="checkbox" checked={pregnantOnly} onChange={(e) => setPregnantOnly(e.target.checked)} />
-              <span>Pregnant Only</span>
+              <span>Pregnant Only ({goats.filter((g) => g.pregnant).length})</span>
             </label>
           </div>
 
@@ -211,7 +210,7 @@ export function HerdVisualsAndProof({
                   onClick={() => setDrawerGoatId(g.goat_id)}
                   title={`${g.goat_id} (${g.name}) · ${g.breed}${g.pregnant ? ` · Pregnant ${g.days_pregnant ?? 0}d` : ""}`}
                 >
-                  <GoatBreedBadge breed={g.breed} size={14} />
+                  <GoatBreedBadge breed={g.breed} size={18} />
                   <span>{g.goat_id.replace("G0", "")}</span>
                   {g.pregnant && <span className="preg-dot" aria-label="Pregnant" />}
                 </button>
@@ -221,16 +220,7 @@ export function HerdVisualsAndProof({
           </div>
         </div>
 
-        {/* 3. Goat Control Center (Registry, 150d Gestation AI, Health) */}
-        <div className="viz-card-wide">
-          <GoatControlCenter
-            goats={goats}
-            onUpdated={() => setLocalRefresh((k) => k + 1)}
-            onSelectGoat={(id) => setDrawerGoatId(id)}
-          />
-        </div>
-
-        {/* 4. Real User Field Check-in (PDPA-safe 30-Goat Proof Log) */}
+        {/* 3. Real User Field Check-in (PDPA-safe 30-Goat Proof Log) */}
         <div className="viz-card viz-card-wide">
           <div className="viz-card-head">
             <h3>Real User Field Check-in (30-Goat Pilot Log)</h3>

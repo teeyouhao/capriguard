@@ -88,6 +88,8 @@ export default function InsightsTab({ summary, refreshKey, onDone }: {
   const [status, setStatus] = useState("open");
   const [sort, setSort] = useState("critical");
   const [mobileView, setMobileView] = useState<"alarms" | "actions">("alarms");
+  // collapsible sidebar
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   // drawer: which alarm/action is open
   const [openAlert, setOpenAlert] = useState<Alert | null>(null);
@@ -200,6 +202,105 @@ export default function InsightsTab({ summary, refreshKey, onDone }: {
       >
         Sign out
       </button>
+
+      {/* Sidebar: collapse toggle rail + slide-out panel with sections,
+          quick stats and the filter set. Slides with the liquid-glass look. */}
+      <div className={`insights-sidebar ${sidebarOpen ? "open" : ""}`}>
+        <button
+          className="sidebar-rail"
+          onClick={() => setSidebarOpen((o) => !o)}
+          aria-expanded={sidebarOpen}
+          aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+          title={sidebarOpen ? "Collapse" : "Expand"}
+        >
+          <span className="material-symbols-rounded" aria-hidden="true">
+            {sidebarOpen ? "chevron_left" : "chevron_right"}
+          </span>
+        </button>
+        <div className="sidebar-body">
+          <div className="sidebar-head">
+            <h2>Insights</h2>
+            <span className="reader-dot-wrap">
+              <span className={`reader-dot ${reader}`} aria-hidden="true" />
+              Reader {reader.charAt(0).toUpperCase() + reader.slice(1)}
+            </span>
+          </div>
+
+          {/* Section jump + counts */}
+          <nav className="sidebar-nav" aria-label="Insights sections">
+            <button
+              className={mobileView === "alarms" ? "active" : ""}
+              onClick={() => setMobileView("alarms")}
+              aria-current={mobileView === "alarms" ? "true" : undefined}
+            >
+              <span className="material-symbols-rounded" aria-hidden="true">notifications</span>
+              Alarms
+              {openAlertCount > 0 && <span className="nav-badge">{openAlertCount}</span>}
+            </button>
+            <button
+              className={mobileView === "actions" ? "active" : ""}
+              onClick={() => setMobileView("actions")}
+              aria-current={mobileView === "actions" ? "true" : undefined}
+            >
+              <span className="material-symbols-rounded" aria-hidden="true">checklist</span>
+              Actions
+              {pendingActionCount > 0 && <span className="nav-badge">{pendingActionCount}</span>}
+            </button>
+          </nav>
+
+          {/* Quick severity jump (sets the filter + jumps to alarms) */}
+          <div className="sidebar-stats">
+            {(["critical", "warning", "info"] as const).map((sev) => {
+              const n = alerts.filter((a) => !a.resolved && a.severity === sev).length;
+              return (
+                <button
+                  key={sev}
+                  className={`stat-chip ${sev} ${severity === sev ? "selected" : ""}`}
+                  onClick={() => { setSeverity(severity === sev ? "" : sev); setMobileView("alarms"); }}
+                  title={`${n} open ${sev} alerts`}
+                >
+                  <span className={`severity-dot ${sev === "critical" ? "critical" : sev === "warning" ? "warning" : "info"}`} aria-hidden="true" />
+                  {n}
+                  <span className="stat-label">{sev}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Filters relocated into the sidebar */}
+          <div className="sidebar-filters">
+            <label>
+              Severity
+              <select value={severity} onChange={(e) => setSeverity(e.target.value)} aria-label="Severity filter">
+                <option value="">All</option>
+                <option value="critical">Critical</option>
+                <option value="warning">Warning</option>
+                <option value="info">Info</option>
+              </select>
+            </label>
+            <label>
+              Status
+              <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status filter">
+                <option value="open">Open</option>
+                <option value="unack">Unacknowledged</option>
+                <option value="">All</option>
+              </select>
+            </label>
+            <label>
+              Sort
+              <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
+                <option value="critical">Critical first</option>
+                <option value="newest">Newest first</option>
+              </select>
+            </label>
+            <button className="act" onClick={clearFilters}>
+              <span className="material-symbols-rounded" aria-hidden="true">filter_alt_off</span>
+              Clear filters
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* Compact header */}
       <div className="insights-header">
         <h1>Insights</h1>

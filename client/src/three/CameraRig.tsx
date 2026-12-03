@@ -9,7 +9,7 @@ import { OUTER_BOUNDS } from "./zones";
 export type BaseFarmView = "godView" | "overview";
 
 export type TemporaryFarmView =
-  | { type: "goatFocus"; goatId: string; position: [number, number, number] }
+  | { type: "goatFocus"; goatId: string; position: [number, number, number]; facing?: number }
   | { type: "supervisorConversation"; supervisorPosition: [number, number, number] }
   | null;
 
@@ -32,7 +32,7 @@ export function activeCameraMode(state: FarmCameraState): CameraMode {
 export type CameraMode =
   | { type: "overview" }
   | { type: "godView" }
-  | { type: "goatFocus"; goatId: string; position: [number, number, number] }
+  | { type: "goatFocus"; goatId: string; position: [number, number, number]; facing?: number }
   | { type: "supervisorConversation"; supervisorPosition: [number, number, number] };
 
 
@@ -44,6 +44,17 @@ export interface SavedCameraState {
 
 const OVERVIEW_POS = new THREE.Vector3(12, 13, 20);
 const OVERVIEW_LOOK = new THREE.Vector3(0, 0.5, 0);
+
+/** Camera keeps the farm framed: distances sized to the farm bounds. */
+function farmCameraLimits() {
+  const { halfW, halfD } = OUTER_BOUNDS;
+  const span = Math.max(halfW * 2, halfD * 2);
+  return {
+    // Close enough for face closeups; far enough for the whole farm.
+    min: 1.2,
+    max: span * 1.35,
+  };
+}
 
 /**
  * FarmCameraController — the ONLY component allowed to move the camera or
@@ -71,12 +82,12 @@ export function FarmCameraController({ mode, controls, onRequestDone }: {
     prevMode.current = mode;
 
     if (mode.type === "godView") {
-      // Derived from farm bounds: high angled top-down (≈72°) framing the
-      // outer fence with a modest margin — zoomed in closer than before.
+      // Tight overhead framing of the farm: distance from farm bounds but
+      // clamped so the view never recedes too far (≈ farm diagonal).
       const { halfW, halfD } = OUTER_BOUNDS;
-      const span = Math.max(halfW * 2, halfD * 2.6) * 1.12; // tight fit margin
-      const dist = span / (2 * Math.tan((24 * Math.PI) / 180)); // vertical half-fov ≈24° (fov 48)
-      dest.current.set(0, dist * 0.92, dist * 0.34); // ≈70° elevation, slightly south
+      const span = Math.max(halfW * 2, halfD * 2);
+      const dist = Math.min(span * 0.95, 58); // comfortable close god view
+      dest.current.set(0, dist * 0.9, dist * 0.32); // ≈70° elevation, slightly south
       destLook.current.set(0, 0, 0.5);
       flying.current = true;
     } else if (mode.type === "goatFocus" || mode.type === "supervisorConversation") {
@@ -93,9 +104,14 @@ export function FarmCameraController({ mode, controls, onRequestDone }: {
         };
       }
       if (mode.type === "goatFocus") {
+        // Face-on closeup, following the reference dashboard's approach:
+        // camera sits along the goat's facing direction and looks at head
+        // height, so the head fills the shot while the goat stands static.
         const [x, y, z] = mode.position;
-        dest.current.set(x + 2.6, y + 1.9, z + 3.4);
-        destLook.current.set(x, y + 0.8, z);
+        const rotY = mode.facing ?? 0;
+        const offset = new THREE.Vector3(Math.sin(rotY), 0.2, Math.cos(rotY)).normalize();
+        dest.current.set(x + offset.x * 3.1, y + 1.15, z + offset.z * 3.1);
+        destLook.current.set(x, y + 0.95, z);
       } else {
         const [sx, , sz] = mode.supervisorPosition;
         const dir = new THREE.Vector3(sx, 0, sz).normalize();
@@ -146,11 +162,12 @@ export function FarmCameraController({ mode, controls, onRequestDone }: {
       target={[0, 0.5, 0]}
       // God View: strongly limit rotation so the overhead reading is preserved;
       // normal mode: free orbit under the ground plane.
-      minPolarAngle={mode.type === "godView" ? 0.12 : 0.15}
-      maxPolarAngle={mode.type === "godView" ? Math.PI / 2 - 0.02 : Math.PI / 2.15}
-      minDistance={2}
-      maxDistance={60}
+      minPolarAngle={mode.type === "godView" ? 0.12 : 0.05}
+      maxPolarAngle={mode.type === "godView" ? Math.PI / 2 - 0.02 : Math.PI / 1.9}
+      minDistance={farmCameraLimits().min}
+      maxDistance={farmCameraLimits().max}
       enablePan
+      zoomSpeed={1.1}
     />
   );
 }

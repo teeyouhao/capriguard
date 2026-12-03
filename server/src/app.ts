@@ -7,6 +7,8 @@ import { MiaEngine } from "./mia.js";
 import { ScanOrchestrator } from "./orchestrator.js";
 import { MockScanSource } from "./providers.js";
 import type { SupervisorProvider, ScanSource } from "./types.js";
+import type { WeatherService } from "./weather.js";
+import { translateAnswerText } from "./translate.js";
 import {
   AuthService, canEditGoat, canOverrideHealth, canAcknowledgeAlerts,
   canCompleteActions, canVerifyPresence, canView, type SessionUser, type UserRole,
@@ -23,6 +25,7 @@ export interface AppDeps {
   scanSource: ScanSource;
   lowConfidenceThreshold: number;
   auth: AuthService;
+  weather: WeatherService;
 }
 
 export function createApp(deps: AppDeps) {
@@ -30,7 +33,7 @@ export function createApp(deps: AppDeps) {
   app.use(cors({ origin: true, credentials: true }));
   app.use(express.json());
 
-  const { db, clock, bus, mia, orchestrator, supervisor, scanSource, auth } = deps;
+  const { db, clock, bus, mia, orchestrator, supervisor, scanSource, auth, weather } = deps;
 
   const ok = (res: express.Response, data: unknown) => res.json(data);
   const notFound = (res: express.Response, what: string) =>
@@ -127,7 +130,22 @@ export function createApp(deps: AppDeps) {
   app.get("/api/auth/session", (req, res) => {
     const user = currentUser(req);
     if (!user) return res.status(401).json({ error: "No active session" });
-    ok(res, { user: { username: user.username, role: user.role } });
+    ok(res, { user: { username: user.username, role: user.role, language: db.getUserLanguage(user.username) } });
+  });
+
+  // ---- preferred language (en | zh | ms), persisted on the account ----
+  const languageSchema = z.object({ language: z.enum(["en", "zh", "ms"]) });
+
+  app.post("/api/auth/language", (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    try {
+      const { language } = languageSchema.parse(req.body);
+      db.setUserLanguage(user.username, language);
+      ok(res, { language });
+    } catch (err) {
+      badRequest(res, err);
+    }
   });
 
   // --- Goats ---
@@ -564,38 +582,179 @@ export function createApp(deps: AppDeps) {
     ok(res, db.farmSummary(clock.now().toISOString()));
   });
 
+  // --- Live Kedah weather + KL (UTC+8) wall clock for the 3D sky ---
+  app.get("/api/weather", async (_req, res) => {
+    const w = await weather.current();
+    // Malaysia runs a single fixed UTC+8 zone (no DST), so KL time is a
+    // constant offset from UTC regardless of the host machine's zone.
+    const klNow = new Date(Date.now() + 8 * 3600 * 1000);
+    ok(res, {
+      weather: w,
+      // Components the HUD needs without any client-side Date guessing.
+      kl_time: klNow.toISOString(),
+      kl_hour: klNow.getUTCHours(),
+      kl_minute: klNow.getUTCMinutes(),
+      kl_second: klNow.getUTCSeconds(),
+    });
+  });
+
   app.post("/api/farm/evaluate-mia", (_req, res) => {
     const created = mia.evaluateAll();
     ok(res, { created_alerts: created, evaluated_at: clock.now().toISOString() });
   });
 
-  // --- Supervisor ---
-  const chatSchema = z.object({ question: z.string().min(1).max(1000) });
+  // --- Supervisor chat: conversations persisted in SQLite, answers streamed ---
+  const chatSchema = z.object({
+    question: z.string().min(1).max(1000),
+    session_id: z.string().min(1).max(64),
+  });
 
-  app.post("/api/supervisor/chat", async (req, res) => {
-    if (!requireAuth(req, res)) return;
-    try {
-      const { question } = chatSchema.parse(req.body);
-      // Latest screening confidence per goat (top score of newest prediction).
-      const confidences: Record<string, number | undefined> = {};
-      for (const g of db.listGoats()) {
-        const pred = db.listPredictionsForGoat(g.goat_id, 1)[0];
-        if (pred && pred.confidence_scores) {
-          const c = pred.confidence_scores;
-          confidences[g.goat_id] = Math.max(c.healthy, c.anemia, c.orf, c.pneumonia_risk);
-        }
+  function farmContext() {
+    // Latest screening confidence per goat (top score of newest prediction).
+    const confidences: Record<string, number | undefined> = {};
+    for (const g of db.listGoats()) {
+      const pred = db.listPredictionsForGoat(g.goat_id, 1)[0];
+      if (pred && pred.confidence_scores) {
+        const c = pred.confidence_scores;
+        confidences[g.goat_id] = Math.max(c.healthy, c.anemia, c.orf, c.pneumonia_risk);
       }
-      const ctx = {
-        summary: db.farmSummary(clock.now().toISOString()),
-        goats: db.listGoats(),
-        alerts: db.listAlerts(),
-        actions: db.listActions(),
-        confidences,
-      };
-      ok(res, await supervisor.answer(question, ctx));
-    } catch (err) {
-      badRequest(res, err);
     }
+    return {
+      summary: db.farmSummary(clock.now().toISOString()),
+      goats: db.listGoats(),
+      alerts: db.listAlerts(),
+      actions: db.listActions(),
+      confidences,
+    };
+  }
+
+  // List/create conversations for the signed-in operator.
+  app.get("/api/supervisor/sessions", (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    ok(res, { sessions: db.listChatSessions(user.username) });
+  });
+
+  app.post("/api/supervisor/sessions", (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    const sessionId = `cs-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    db.createChatSession(sessionId, user.username, "New conversation", clock.now().toISOString());
+    ok(res, { session_id: sessionId });
+  });
+
+  app.get("/api/supervisor/sessions/:id/messages", (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    if (!db.getChatSession(req.params.id, user.username)) return notFound(res, "Session");
+    ok(res, { messages: db.listChatMessages(req.params.id), memos: db.listChatMemos(req.params.id) });
+  });
+
+  app.delete("/api/supervisor/sessions/:id", (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    ok(res, { deleted: db.deleteChatSession(req.params.id, user.username) });
+  });
+
+  app.post("/api/supervisor/sessions/:id/memos", (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    const session = db.getChatSession(req.params.id, user.username);
+    if (!session) return notFound(res, "Session");
+    const body = z.object({ text: z.string().min(1).max(500) }).safeParse(req.body);
+    if (!body.success) return badRequest(res, body.error);
+    db.addChatMemo(req.params.id, body.data.text, clock.now().toISOString());
+    db.touchChatSession(req.params.id, clock.now().toISOString());
+    ok(res, { memos: db.listChatMemos(req.params.id) });
+  });
+
+  // Streamed answer. The request carries only the session id and this question;
+  // history lives in the database. Client abort (stop button) ends generation.
+  app.post("/api/supervisor/chat", async (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    try {
+      const { question, session_id: sessionId } = chatSchema.parse(req.body);
+      let session = db.getChatSession(sessionId, user.username);
+      if (!session) {
+        // Auto-create on first use so the client only ever posts id + question.
+        db.createChatSession(sessionId, user.username, question.slice(0, 60), clock.now().toISOString());
+        session = db.getChatSession(sessionId, user.username);
+      }
+      db.appendChatMessage({ sessionId, role: "user", text: question, createdAt: clock.now().toISOString() });
+      db.touchChatSession(sessionId, clock.now().toISOString(), question.slice(0, 60));
+
+      // Answer renders in the operator's saved language; stored verbatim
+      // English stays queryable, only the streamed text is translated.
+      const lang = (db.getUserLanguage(user.username) ?? "en") as "en" | "zh" | "ms";
+      const ans = await supervisor.answer(question, farmContext());
+      const fullText = lang === "en"
+        ? (ans.text ?? ans.answer ?? "")
+        : translateAnswerText(ans.text ?? ans.answer ?? "", lang);
+      const answerJson = JSON.stringify(ans);
+
+      // SSE stream: segments flow to the client as they are produced.
+      res.writeHead(200, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-cache",
+        connection: "keep-alive",
+        "x-accel-buffering": "no",
+      });
+      const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+
+      send("start", { session_id: sessionId });
+
+      // Segment on sentence boundaries so each push is a natural reading chunk.
+      const segments = fullText.match(/[^.!?]+[.!?]*\s*/g) ?? [fullText];
+      let streamed = "";
+      let aborted = false;
+      const abort = () => { aborted = true; };
+      // Client disconnect: either raw socket close or res 'close' after headers.
+      req.on("close", abort);
+      res.on("close", abort);
+      // Track writability: a closed connection rejects writes silently.
+      const connAlive = () => !aborted && res.writableEnded === false && res.destroyed === false;
+
+      for (const seg of segments) {
+        if (!connAlive()) { aborted = true; break; }
+        streamed += seg;
+        send("delta", { text: seg });
+        // Small cadence so streaming is visible even for short answers.
+        await new Promise((r) => setTimeout(r, 60));
+      }
+
+      // Always persist the answer (full or partial) so history stays intact.
+      if (aborted) {
+        // Half-finished answer is persisted and flagged as stopped.
+        const msgId = db.appendChatMessage({
+          sessionId, role: "bot", text: streamed, answerJson: JSON.stringify({ ...ans, text: streamed, answer: streamed, stopped: true }),
+          stopped: true, createdAt: clock.now().toISOString(),
+        });
+        if (connAlive()) send("stopped", { message_id: msgId, text: streamed });
+      } else {
+        const msgId = db.appendChatMessage({
+          sessionId, role: "bot", text: fullText, answerJson, createdAt: clock.now().toISOString(),
+        });
+        send("done", { message_id: msgId, answer: ans });
+      }
+      db.touchChatSession(sessionId, clock.now().toISOString());
+      res.end();
+    } catch (err) {
+      if (!res.headersSent) badRequest(res, err);
+      else res.end();
+    }
+  });
+
+  // Regenerate: drop the trailing answer (and its question) and re-ask.
+  app.post("/api/supervisor/chat/:sessionId/regenerate", (req, res) => {
+    const user = requireAuth(req, res);
+    if (!user) return;
+    const session = db.getChatSession(req.params.sessionId, user.username);
+    if (!session) return notFound(res, "Session");
+    const removed = db.deleteTrailingAnswer(req.params.sessionId, true);
+    const messages = db.listChatMessages(req.params.sessionId);
+    const lastQuestion = [...messages].reverse().find((m) => m.role === "user")?.text;
+    ok(res, { removed, question: lastQuestion ?? null });
   });
 
   // --- Real-time events (SSE) ---

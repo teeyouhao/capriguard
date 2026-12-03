@@ -2,19 +2,24 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { apiGet, apiPost } from "../api";
 
 export type UserRole = "owner" | "supervisor" | "viewer";
+export type AppLanguage = "en" | "zh" | "ms";
 
 export interface AuthUser {
   username: string;
   role: UserRole;
+  language: AppLanguage;
 }
 
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
-  login: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  login: (username: string, password: string, language?: AppLanguage) => Promise<{ ok: boolean; error?: string }>;
   logout: () => Promise<void>;
   canEditGoat: boolean;
   canAcknowledge: boolean;
+  /** Saved preferred language, defaulting to English. */
+  language: AppLanguage;
+  setLanguage: (l: AppLanguage) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
@@ -24,30 +29,48 @@ const AuthContext = createContext<AuthContextValue>({
   logout: async () => {},
   canEditGoat: false,
   canAcknowledge: false,
+  language: "en",
+  setLanguage: async () => {},
 });
 
 /** Session check on mount; cookie-based, so refreshes keep the session. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [language, setLanguageState] = useState<AppLanguage>("en");
 
   useEffect(() => {
     apiGet<{ user: AuthUser }>("/auth/session")
-      .then((d) => setUser(d.user))
+      .then((d) => {
+        setUser(d.user);
+        setLanguageState(d.user.language ?? "en");
+      })
       .catch(() => setUser(null))
       .finally(() => setLoading(false));
   }, []);
 
-  async function login(username: string, password: string): Promise<{ ok: boolean; error?: string }> {
+  async function login(username: string, password: string, chosen?: AppLanguage): Promise<{ ok: boolean; error?: string }> {
     try {
       const d = await apiPost<{ user: AuthUser }>("/auth/login", { username, password });
       setUser(d.user);
+      // First-time language pick (defaults to en) is persisted on the account.
+      const lang = chosen ?? "en";
+      try {
+        const u = await apiPost<{ language: AppLanguage }>("/auth/language", { language: lang });
+        setLanguageState(u.language);
+      } catch { setLanguageState(lang); }
       return { ok: true };
     } catch (err) {
       // Backend returns a generic message; surface it as-is.
       const msg = err instanceof Error && err.message.includes("401") ? "Invalid username or password" : "Sign-in failed. Please try again.";
       return { ok: false, error: msg };
     }
+  }
+
+  async function setLanguage(l: AppLanguage): Promise<void> {
+    setLanguageState(l);
+    setUser((u) => (u ? { ...u, language: l } : u));
+    try { await apiPost("/auth/language", { language: l }); } catch { /* keep local choice */ }
   }
 
   async function logout() {
@@ -60,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const canAcknowledge = user?.role === "owner" || user?.role === "supervisor";
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, canEditGoat, canAcknowledge }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, canEditGoat, canAcknowledge, language, setLanguage }}>
       {children}
     </AuthContext.Provider>
   );

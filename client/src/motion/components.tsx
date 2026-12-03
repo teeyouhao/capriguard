@@ -32,7 +32,7 @@ export function AnimatedNumber({ value, flash = "var(--brand)" }: {
   }, [value]);
 
   return (
-    <span className="n" style={flashing ? { color: flash, transition: "color 0.3s" } : undefined}>
+    <span className="n hud-bright" style={flashing ? { color: flash, transition: "color 0.3s", WebkitTextFillColor: flash } : undefined}>
       {display}
     </span>
   );

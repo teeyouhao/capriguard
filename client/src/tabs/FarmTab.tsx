@@ -4,15 +4,16 @@ import * as THREE from "three";
 import { apiGet, type FarmSummary, type Goat, type SupervisorAnswer } from "../api";
 import { GoatPanel, statusColor } from "../components/ui";
 import SupervisorChat from "../components/SupervisorChat";
+import { TutorialOverlay } from "../components/TutorialOverlay";
 import { SceneErrorBoundary } from "../components/SceneErrorBoundary";
 import { computeSkyState, DayNightSky, WeatherEffects, DriftingClouds, type Weather } from "../three/DayNightSky";
 import { NightLights } from "../three/NightLights";
 import { FarmEnvironment } from "../three/FarmEnvironment";
-import { GoatModel, zoneLayout, liveGoatPositions } from "../three/GoatModel";
+import { GoatModel, zoneLayout, liveGoatPositions, goatFacing } from "../three/GoatModel";
 import { FarmStatusZones } from "../three/FarmStatusZones";
 import { getGoatZone } from "../three/zones";
 import { OwnerModel } from "../three/OwnerModel";
-import { FarmCameraController, HighlightRing, initialCameraState, activeCameraMode, type FarmCameraState } from "../three/CameraRig";
+import { FarmCameraController, HighlightRing, initialCameraState, type FarmCameraState } from "../three/CameraRig";
 import { GoatHealthFlag, conditionLabel, computeFlags } from "../three/GoatHealthFlag";
 import { playGoatSound, moodForGoat } from "../three/goatSounds";
 import { useAvailableModels } from "../three/models";
@@ -20,6 +21,23 @@ import { AnimatedNumber } from "../motion/components";
 import type { SupervisorAnimationState, Gesture } from "../three/supervisorAnimation";
 
 const COLORS = { green: "#35c46f", amber: "#e9a13b", red: "#e5534b", grey: "#7d8694" };
+
+/**
+ * Kuala Lumpur wall time as a Date whose LOCAL fields (getHours etc.) read
+ * in UTC+8: shift by the fixed +8 offset and force UTC zone accessors, so
+ * the host machine's timezone never leaks into the farm clock.
+ */
+function klNow(): Date {
+  return new Date(Date.now() + 8 * 3600 * 1000);
+}
+
+/** KL clock label uses UTC accessors on the shifted instant. */
+function klClockLabel(d: Date): string {
+  const h = d.getUTCHours(), m = d.getUTCMinutes();
+  const ampm = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${ampm}`;
+}
 
 /** Static supervisor world position (matches OwnerModel patrol centre). */
 /** Live supervisor world position, updated every frame by OwnerModel. */
@@ -125,17 +143,39 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
     }
     return map;
   }, [goats]);
-  const [now, setNow] = useState(new Date());
-  const [weatherOverride, setWeatherOverride] = useState<Weather | null>(null);
+  const [now, setNow] = useState(() => klNow());
+  const [liveWeather, setLiveWeather] = useState<{ weather: Weather; label: string; temperature_c: number | null }>({
+    weather: "clear",
+    label: "Live · Loading",
+    temperature_c: null,
+  });
   const [muted, setMuted] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(
+    // First visit on this browser: auto-play the tutorial once.
+    () => localStorage.getItem("capriguard-tutorial-seen") !== "1"
+  );
   const [supervisorState, setSupervisorAnimationState] = useState<SupervisorAnimationState>("walking");
   const [supervisorGesture, setSupervisorGesture] = useState<Gesture>("TalkNeutral");
   const [highlightedGoats, setHighlightedGoats] = useState<Set<string>>(new Set());
   // Camera architecture: persistent base view + temporary focus modes.
   // God View is the default base; temporary views never modify the base.
   const [cameraState, setCameraState] = useState<FarmCameraState>(initialCameraState);
-  const cameraGoal = useMemo(() => activeCameraMode(cameraState), [cameraState]);
+  // Keep the derived mode OBJECT-STABLE: activeCameraMode returns a fresh
+  // object each call, so memoizing on cameraState identity isn't enough —
+  // the per-second clock re-render would hand the controller a brand-new
+  // mode object every tick, restarting its fly-to effect and fighting the
+  // user's free zoom. Compare by value instead.
+  const cameraGoal = useMemo(() => {
+    const v = cameraState.temporaryView;
+    if (v?.type === "goatFocus") {
+      return { type: v.type, goatId: v.goatId, position: v.position, facing: v.facing } as const;
+    }
+    if (v?.type === "supervisorConversation") {
+      return { type: v.type, supervisorPosition: v.supervisorPosition } as const;
+    }
+    return { type: cameraState.baseView } as const;
+  }, [cameraState.baseView, cameraState.temporaryView]);
   const godViewActive = cameraState.baseView === "godView";
   const controlsRef = useRef<any>(null);
   const speechPulseRef = useRef(0);
@@ -151,12 +191,32 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
   }, [refreshKey]);
 
   useEffect(() => {
-    const tick = setInterval(() => setNow(new Date()), 1000);
+    // Farm clock runs on Kuala Lumpur wall time (UTC+8, no DST): server
+    // returns the offset-corrected instant so the host's zone never leaks in.
+    const tick = setInterval(() => setNow(klNow()), 1000);
     return () => clearInterval(tick);
   }, []);
 
-  const autoWeather = computeSkyState(now).weather;
-  const weather = weatherOverride ?? autoWeather;
+  useEffect(() => {
+    // Live Kedah weather (Open-Meteo, cached 10 min server-side) drives the
+    // sky; no manual override. Re-fetch every 5 minutes.
+    let alive = true;
+    const load = () =>
+      apiGet<{ weather: { weather: Weather; label: string; temperature_c: number; source: string } }>("/weather")
+        .then((d) => {
+          if (alive) setLiveWeather({
+            weather: d.weather.weather,
+            label: d.weather.source === "fallback" ? "Live unavailable" : `Kedah · ${d.weather.label}${d.weather.temperature_c != null ? ` ${Math.round(d.weather.temperature_c)}°C` : ""}`,
+            temperature_c: d.weather.temperature_c,
+          });
+        })
+        .catch(() => {});
+    load();
+    const iv = setInterval(load, 5 * 60 * 1000);
+    return () => { alive = false; clearInterval(iv); };
+  }, []);
+
+  const weather = liveWeather.weather;
 
   const selectedGoat = useMemo(
     () => goats.find((g) => g.goat_id === selected) ?? null,
@@ -177,9 +237,12 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
       const position: [number, number, number] = live
         ? [live.x, fallback[1], live.z]
         : fallback;
+      // Frame the face: use the goat's live facing so the camera parks
+      // in front of the head (the goat stands static while selected).
+      const facing = goatFacing(id, zoneLayout(goat, 0).rotationY);
       setCameraState((s) => ({
         ...s,
-        temporaryView: { type: "goatFocus", goatId: id, position },
+        temporaryView: { type: "goatFocus", goatId: id, position, facing },
       }));
     }
   }
@@ -229,10 +292,11 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
   if (state === "loading") return <div className="panel"><p className="loading">Loading farm…</p></div>;
   if (state === "error") return <div className="panel"><p className="error">Could not load the farm. Is the API running on port 4000?</p></div>;
 
-  const clockLabel = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const periodLabel = now.getHours() < 6 ? "Night" : now.getHours() < 8 ? "Dawn" : now.getHours() < 12 ? "Morning"
-    : now.getHours() < 14 ? "Midday" : now.getHours() < 17.5 ? "Afternoon" : now.getHours() < 19.5 ? "Dusk" : "Night";
-  const weatherLabel = weather.charAt(0).toUpperCase() + weather.slice(1);
+  const klHours = now.getUTCHours() + now.getUTCMinutes() / 60;
+  const clockLabel = klClockLabel(now);
+  const periodLabel = klHours < 6 ? "Night" : klHours < 8 ? "Dawn" : klHours < 12 ? "Morning"
+    : klHours < 14 ? "Midday" : klHours < 17.5 ? "Afternoon" : klHours < 19.5 ? "Dusk" : "Night";
+  const weatherLabel = liveWeather.label;
 
   return (
     <div className="panel canvas-panel">
@@ -259,16 +323,16 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
           aria-pressed={godViewActive}
           title={godViewActive ? "Exit God View" : "God View (top-down)"}
           style={{ width: 40, height: 40, fontSize: 17, alignSelf: "center" }}
-        >🗺</button>
-        <button className="fab" onClick={handleOpenChat} aria-label="Talk to the farm supervisor" title="Talk to Supervisor">💬</button>
+        ><span className="material-symbols-rounded" aria-hidden="true">map</span></button>
+        <button className="fab" onClick={handleOpenChat} aria-label="Talk to the farm supervisor" title="Talk to Supervisor"><span className="material-symbols-rounded" aria-hidden="true">forum</span></button>
       </div>
 
       {godViewActive && (
         <div className="god-legend" role="note" aria-label="Zone legend">
           <strong>Zone legend</strong>
-          <div><span className="legend-dot" style={{ background: "var(--success)" }} /> Healthy Herd · {goats.filter((g) => getGoatZone(g) === "healthy").length}</div>
-          <div><span className="legend-dot" style={{ background: "var(--warning)" }} /> Observation · {goats.filter((g) => getGoatZone(g) === "sick").length}</div>
-          <div><span className="legend-dot" style={{ background: "var(--critical)" }} /> Critical Isolation · {goats.filter((g) => getGoatZone(g) === "critical").length}</div>
+          <div><span className="legend-dot" style={{ background: "var(--success)" }} /> Pastures A/B/C (Healthy) · {goats.filter((g) => getGoatZone(g) === "healthy").length}</div>
+          <div><span className="legend-dot" style={{ background: "var(--warning)" }} /> Fever Ward · {goats.filter((g) => getGoatZone(g) === "sick").length}</div>
+          <div><span className="legend-dot" style={{ background: "var(--critical)" }} /> Critical ICU · {goats.filter((g) => getGoatZone(g) === "critical").length}</div>
           <div><span className="legend-dot" style={{ background: "var(--text-secondary)" }} /> Outside · {goats.filter((g) => getGoatZone(g) === "outside").length}</div>
         </div>
       )}
@@ -286,22 +350,17 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
             onClick={() => setMuted((m) => !m)}
             aria-label={muted ? "Unmute goat sounds" : "Mute goat sounds"}
             title={muted ? "Sound off" : "Sound on"}
-          >{muted ? "🔇" : "🔊"}</button>
-          <div className={`icon-btn ${weatherOverride ? "active" : ""}`} title={`Weather: ${weatherLabel} (auto follows the clock)`}>
-            <select
-              value={weather}
-              onChange={(e) => setWeatherOverride((e.target.value || null) as never)}
-              aria-label="Weather override"
-            >
-              <option value="clear">☀</option>
-              <option value="cloudy">☁</option>
-              <option value="rain">🌧</option>
-              <option value="storm">⛈</option>
-            </select>
-          </div>
+          ><span className="material-symbols-rounded" aria-hidden="true">{muted ? "volume_off" : "volume_up"}</span></button>
+          {/* Tutorial launcher (weather itself is live + read-only in the label). */}
+          <button
+            className="icon-btn active"
+            onClick={() => setTutorialOpen(true)}
+            aria-label="Play the how-to-use tutorial"
+            title="How to use CapriGuard — play tutorial"
+          ><span className="material-symbols-rounded" aria-hidden="true">school</span></button>
         </div>
         <div className="help-anchor">
-          <button className="icon-btn" onClick={() => setHelpOpen((o) => !o)} aria-expanded={helpOpen} aria-label="Farm controls help" title="Help">❔</button>
+          <button className="icon-btn" onClick={() => setHelpOpen((o) => !o)} aria-expanded={helpOpen} aria-label="Farm controls help" title="Help"><span className="material-symbols-rounded" aria-hidden="true">help</span></button>
           {helpOpen && (
             <div className="help-popover" role="dialog" aria-label="Farm controls help">
               <h4>Farm controls</h4>
@@ -353,6 +412,12 @@ export default function FarmTab({ summary, refreshKey, onOpenInsights }: {
           speechPulseRef={speechPulseRef}
           reducedMotion={reducedMotion}
         />
+      )}
+      {tutorialOpen && (
+        <TutorialOverlay onClose={() => {
+          setTutorialOpen(false);
+          localStorage.setItem("capriguard-tutorial-seen", "1");
+        }} />
       )}
     </div>
   );

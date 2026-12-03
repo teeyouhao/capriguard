@@ -47,23 +47,30 @@ export function FloatingNavigation({ tab, onChange }: {
             transition={motionTokens.spring.snappy}
             style={{ position: "relative" }}
           >
-            {/* Shared liquid bubble: one element sliding between tabs */}
+            {/* Shared liquid glass capsule: slides to the active tab, stretching
+                along the travel direction mid-flight and settling with an
+                elastic squash. The capsule is translucent glass with a fine
+                highlight rim. */}
             {active && (
               <motion.span
                 layoutId="active-navigation-bubble"
                 className="nav-bubble"
-                transition={motionTokens.spring.navigation}
+                transition={{ ...motionTokens.spring.navigation, restDelta: 0.001 }}
                 initial={false}
                 style={{
                   position: "absolute",
                   inset: 0,
-                  borderRadius: 12,
-                  background: "var(--brand)",
+                  borderRadius: 13,
+                  background: "rgba(58, 130, 136, 0.42)",
+                  backdropFilter: "blur(14px) saturate(1.4)",
+                  WebkitBackdropFilter: "blur(14px) saturate(1.4)",
+                  boxShadow:
+                    "inset 0 0 0 1.5px rgba(255,255,255,0.55), inset 0 1px 0 1px rgba(255,255,255,0.35), 0 4px 14px rgba(58,130,136,0.28)",
                   zIndex: 0,
                 }}
-                // soft stretch-and-settle: brief horizontal overshoot via keyframes on layout is
-                // handled by the spring; add a subtle squash on arrival
-                animate={{ scaleX: [1, 1.07, 1], scaleY: [1, 0.96, 1] }}
+                // Stretch along the travel direction while moving, then
+                // elastic squash on arrival.
+                animate={{ scaleX: [1, 1.14, 0.96, 1], scaleY: [1, 0.94, 1.03, 1] }}
               />
             )}
             <motion.span
@@ -79,11 +86,11 @@ export function FloatingNavigation({ tab, onChange }: {
                   scale: active ? [1, 1.12, 1] : 1,
                 }}
                 transition={motionTokens.spring.gentle}
-                style={{ display: "inline-flex" }}
+                style={{ display: "inline-flex", filter: active ? "drop-shadow(0 1px 2px rgba(30,70,74,0.35))" : "none" }}
               >
                 {item.icon}
               </motion.span>
-              <span className="nav-label">{item.label}</span>
+              <span className="nav-label" style={active ? { color: "#ffffff", textShadow: "0 1px 2px rgba(30,70,74,0.4)" } : undefined}>{item.label}</span>
               {item.badge != null && item.badge > 0 && (
                 <motion.span
                   key={pulseKey}

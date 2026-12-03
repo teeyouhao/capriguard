@@ -72,7 +72,7 @@ function AffectedGoatRow({ goat, onOpen }: { goat: AffectedGoat; onOpen?: (id: s
         {CONDITION_LABEL[goat.suspectedCondition] ?? goat.suspectedCondition}
         {goat.confidence != null ? ` · ${Math.round(goat.confidence * 100)}%` : ""}
       </span>
-      <span className="open-hint" aria-hidden="true">Open →</span>
+      <span className="open-hint" aria-hidden="true"><span className="material-symbols-rounded" style={{ fontSize: 14, verticalAlign: -2 }}>arrow_forward</span> Open</span>
     </button>
   );
 }

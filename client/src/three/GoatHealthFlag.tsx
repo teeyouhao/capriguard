@@ -1,7 +1,8 @@
-import { useMemo, useRef } from "react";
+import { useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { Text } from "@react-three/drei";
+import { TiltBillboard } from "./TiltBillboard";
 
 export type FlagStatus = "sick" | "critical";
 
@@ -26,13 +27,9 @@ export function GoatHealthFlag({ goatId, status, condition, confidence, position
     ? `Critical · ${conditionLabel(condition)}${confidence != null ? ` · ${Math.round(confidence * 100)}%` : ""}`
     : `${conditionLabel(condition)}${confidence != null ? ` · ${Math.round(confidence * 100)}%` : ""}`;
 
-  useFrame(({ camera, clock }) => {
+  useFrame(({ clock }) => {
     const g = group.current;
     if (!g) return;
-    // Billboard: face camera (yaw only keeps text upright).
-    const dx = camera.position.x - g.position.x;
-    const dz = camera.position.z - g.position.z;
-    g.rotation.y = Math.atan2(dx, dz);
     // Restrained slow pulse for critical; subtle lift for highlighted.
     const pulse = critical ? 1 + Math.sin(clock.elapsedTime * 1.6) * 0.05 : 1;
     const base = highlighted ? 1.18 : 1;
@@ -41,39 +38,44 @@ export function GoatHealthFlag({ goatId, status, condition, confidence, position
 
   return (
     <group ref={group} position={position} onClick={(e) => { e.stopPropagation(); onClick(); }}>
-      {/* Pin stem */}
+      {/* TiltBillboard handles facing: upright facing camera normally,
+          laying flat on the ground in God View (readable 2D from above). */}
+      <TiltBillboard height={0.08}>
+        {/* Banner plate */}
+        <mesh position={[0, 0.08, 0]}>
+          <planeGeometry args={[1.5, 0.44]} />
+          <meshBasicMaterial color="#ffffff" transparent opacity={highlighted ? 0.95 : 0.82} side={THREE.DoubleSide} />
+        </mesh>
+        {/* Severity rail (non-colour cue: rail + icon + text) */}
+        <mesh position={[-0.68, 0.08, 0.002]}>
+          <planeGeometry args={[0.07, 0.44]} />
+          <meshBasicMaterial color={color} />
+        </mesh>
+        {/* Icon dot: critical uses cross shape, sick uses triangle (shape ≠ colour alone) */}
+        {critical ? (
+          <group position={[-0.56, 0.08, 0.01]}>
+            <mesh><planeGeometry args={[0.14, 0.04]} /><meshBasicMaterial color={color} /></mesh>
+            <mesh rotation={[0, 0, Math.PI / 2]}><planeGeometry args={[0.14, 0.04]} /><meshBasicMaterial color={color} /></mesh>
+          </group>
+        ) : (
+          <mesh position={[-0.56, 0.08, 0.01]} rotation={[0, 0, Math.PI]}>
+            <coneGeometry args={[0.09, 0.16, 3]} />
+            <meshBasicMaterial color={color} />
+          </mesh>
+        )}
+        <Text position={[-0.42, 0.18, 0.01]} fontSize={0.14} color="#1c2733" anchorX="left" outlineWidth={0.008} outlineColor="#ffffff">
+          {goatId}
+        </Text>
+        <Text position={[-0.42, 0.0, 0.01]} fontSize={0.11} color={color} anchorX="left" outlineWidth={0.006} outlineColor="#ffffff">
+          {label}
+        </Text>
+      </TiltBillboard>
+      {/* Pin stem only meaningful while upright; fades flat automatically
+          since the banner drops to the ground. */}
       <mesh position={[0, -0.22, 0]}>
         <cylinderGeometry args={[0.012, 0.012, 0.4, 6]} />
         <meshBasicMaterial color={color} transparent opacity={0.7} />
       </mesh>
-      {/* Banner plate */}
-      <mesh position={[0, 0.08, 0]}>
-        <planeGeometry args={[1.5, 0.44]} />
-        <meshBasicMaterial color="#ffffff" transparent opacity={highlighted ? 0.95 : 0.82} />
-      </mesh>
-      {/* Severity rail (non-colour cue: rail + icon + text) */}
-      <mesh position={[-0.68, 0.08, 0.002]}>
-        <planeGeometry args={[0.07, 0.44]} />
-        <meshBasicMaterial color={color} />
-      </mesh>
-      {/* Icon dot: critical uses cross shape, sick uses triangle (shape ≠ colour alone) */}
-      {critical ? (
-        <group position={[-0.56, 0.08, 0.01]}>
-          <mesh><planeGeometry args={[0.14, 0.04]} /><meshBasicMaterial color={color} /></mesh>
-          <mesh rotation={[0, 0, Math.PI / 2]}><planeGeometry args={[0.14, 0.04]} /><meshBasicMaterial color={color} /></mesh>
-        </group>
-      ) : (
-        <mesh position={[-0.56, 0.08, 0.01]} rotation={[0, 0, Math.PI]}>
-          <coneGeometry args={[0.09, 0.16, 3]} />
-          <meshBasicMaterial color={color} />
-        </mesh>
-      )}
-      <Text position={[-0.42, 0.18, 0.01]} fontSize={0.14} color="#1c2733" anchorX="left" outlineWidth={0.008} outlineColor="#ffffff">
-        {goatId}
-      </Text>
-      <Text position={[-0.42, 0.0, 0.01]} fontSize={0.11} color={color} anchorX="left" outlineWidth={0.006} outlineColor="#ffffff">
-        {label}
-      </Text>
     </group>
   );
 }

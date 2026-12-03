@@ -20,8 +20,12 @@ export class Db {
     this.db = new DatabaseSync(dbPath);
     this.migrate();
     // Idempotent column additions (SQLite has no IF NOT EXISTS for columns).
-    const cols = this.db.prepare("PRAGMA table_info(goats)").all() as Array<{ name: string }>;
-    if (!cols.some((c) => c.name === "version")) {
+    const cols = this.db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === "language")) {
+      this.db.exec("ALTER TABLE users ADD COLUMN language TEXT NOT NULL DEFAULT 'en'");
+    }
+    const goatCols = this.db.prepare("PRAGMA table_info(goats)").all() as Array<{ name: string }>;
+    if (!goatCols.some((c) => c.name === "version")) {
       this.db.exec("ALTER TABLE goats ADD COLUMN version INTEGER NOT NULL DEFAULT 1");
     }
   }
@@ -155,6 +159,31 @@ export class Db {
       CREATE TABLE IF NOT EXISTS meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS chat_sessions (
+        session_id TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS chat_messages (
+        message_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        text TEXT NOT NULL,
+        answer_json TEXT,
+        stopped INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (session_id) REFERENCES chat_sessions(session_id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id);
+      CREATE TABLE IF NOT EXISTS chat_memos (
+        memo_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (session_id) REFERENCES chat_sessions(session_id) ON DELETE CASCADE
       );
     `);
   }
@@ -563,9 +592,22 @@ export class Db {
     this.db.prepare("INSERT INTO users (username, password_hash, role) VALUES (?,?,?)").run(u.username, u.passwordHash, u.role);
   }
 
-  findUserByUsername(username: string): { id: number; username: string; passwordHash: string; role: string } | undefined {
+  findUserByUsername(username: string): { id: number; username: string; passwordHash: string; role: string; language: string } | undefined {
     const r = this.db.prepare("SELECT * FROM users WHERE username = ?").get(username) as any;
-    return r ? { id: r.id, username: r.username, passwordHash: r.password_hash, role: r.role } : undefined;
+    return r ? { id: r.id, username: r.username, passwordHash: r.password_hash, role: r.role, language: r.language ?? "en" } : undefined;
+  }
+
+  /** Preferred UI/chat language for an account: "en" | "zh" | "ms". */
+  getUserLanguage(username: string): string {
+    const r = this.db.prepare("SELECT language FROM users WHERE username = ?").get(username) as { language: string } | undefined;
+    return r?.language ?? "en";
+  }
+
+  setUserLanguage(username: string, language: string): boolean {
+    const res = this.db
+      .prepare("UPDATE users SET language = ? WHERE username = ?")
+      .run(language, username);
+    return res.changes > 0;
   }
 
   // ---- audit log (append-only) ----
@@ -634,8 +676,7 @@ export class Db {
   }
 
   // ---- manual presence verifications ----
-  insertPresenceVerification(v: { verificationId: string; goatId: string; reason: string; notes?: string; createdBy: string; createdAt: string }) {
-    this.db.prepare(
+  insertPresenceVerification(v: { verificationId: string; goatId: string; reason: string; notes?: string; createdBy: string; createdAt: string }) {    this.db.prepare(
       "INSERT INTO presence_verifications (verification_id, goat_id, verified_present, reason, notes, created_by, created_at) VALUES (?,?,1,?,?,?,?)"
     ).run(v.verificationId, v.goatId, v.reason, v.notes ?? null, v.createdBy, v.createdAt);
   }
@@ -671,6 +712,95 @@ export class Db {
     } catch {
       return { ok: false, duplicateTag: true };
     }
+  }
+
+  // ---- supervisor chat persistence ----
+  createChatSession(sessionId: string, username: string, title: string, nowIso: string) {
+    this.db
+      .prepare("INSERT INTO chat_sessions (session_id, username, title, created_at, updated_at) VALUES (?,?,?,?,?)")
+      .run(sessionId, username, title, nowIso, nowIso);
+  }
+
+  listChatSessions(username: string): Array<{ session_id: string; title: string; created_at: string; updated_at: string; message_count: number }> {
+    const rows = this.db
+      .prepare(
+        `SELECT s.*, (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.session_id) AS message_count
+         FROM chat_sessions s WHERE s.username = ? ORDER BY s.updated_at DESC`
+      )
+      .all(username) as any[];
+    return rows.map((r) => ({
+      session_id: r.session_id,
+      title: r.title,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+      message_count: r.message_count,
+    }));
+  }
+
+  getChatSession(sessionId: string, username: string): { session_id: string; title: string; created_at: string; updated_at: string } | undefined {
+    const r = this.db
+      .prepare("SELECT * FROM chat_sessions WHERE session_id = ? AND username = ?")
+      .get(sessionId, username) as any;
+    return r ? { session_id: r.session_id, title: r.title, created_at: r.created_at, updated_at: r.updated_at } : undefined;
+  }
+
+  touchChatSession(sessionId: string, nowIso: string, title?: string) {
+    this.db
+      .prepare("UPDATE chat_sessions SET updated_at = ?, title = COALESCE(?, title) WHERE session_id = ?")
+      .run(nowIso, title ?? null, sessionId);
+  }
+
+  deleteChatSession(sessionId: string, username: string): boolean {
+    const res = this.db.prepare("DELETE FROM chat_sessions WHERE session_id = ? AND username = ?").run(sessionId, username);
+    return res.changes > 0;
+  }
+
+  appendChatMessage(m: { sessionId: string; role: "user" | "bot"; text: string; answerJson?: string | null; stopped?: boolean; createdAt: string }) {
+    const r = this.db
+      .prepare("INSERT INTO chat_messages (session_id, role, text, answer_json, stopped, created_at) VALUES (?,?,?,?,?,?)")
+      .run(m.sessionId, m.role, m.text, m.answerJson ?? null, m.stopped ? 1 : 0, m.createdAt) as { lastInsertRowid: number | bigint };
+    return Number(r.lastInsertRowid);
+  }
+
+  listChatMessages(sessionId: string): Array<{ message_id: number; role: "user" | "bot"; text: string; answer?: unknown; stopped: boolean; created_at: string }> {
+    const rows = this.db
+      .prepare("SELECT * FROM chat_messages WHERE session_id = ? ORDER BY message_id ASC")
+      .all(sessionId) as any[];
+    return rows.map((r) => ({
+      message_id: r.message_id,
+      role: r.role,
+      text: r.text,
+      answer: r.answer_json ? JSON.parse(r.answer_json) : undefined,
+      stopped: !!r.stopped,
+      created_at: r.created_at,
+    }));
+  }
+
+  /** Drops the trailing bot answer (and its user question on regenerate) so the exchange can be re-asked. */
+  deleteTrailingAnswer(sessionId: string, includeQuestion: boolean): number {
+    const last = this.db
+      .prepare("SELECT * FROM chat_messages WHERE session_id = ? ORDER BY message_id DESC LIMIT 1")
+      .get(sessionId) as any;
+    if (!last || last.role !== "bot") return 0;
+    const from = includeQuestion ? Math.max(1, last.message_id - 1) : last.message_id;
+    const res = this.db.prepare("DELETE FROM chat_messages WHERE session_id = ? AND message_id >= ?").run(sessionId, from) as unknown as { changes: number | bigint };
+    return Number(res.changes);
+  }
+
+  /** Marks a partially streamed bot answer as stopped-in-place. */
+  markChatMessageStopped(messageId: number) {
+    this.db.prepare("UPDATE chat_messages SET stopped = 1 WHERE message_id = ?").run(messageId);
+  }
+
+  addChatMemo(sessionId: string, text: string, nowIso: string) {
+    this.db.prepare("INSERT INTO chat_memos (session_id, text, created_at) VALUES (?,?,?)").run(sessionId, text, nowIso);
+  }
+
+  listChatMemos(sessionId: string): Array<{ memo_id: number; text: string; created_at: string }> {
+    const rows = this.db
+      .prepare("SELECT * FROM chat_memos WHERE session_id = ? ORDER BY memo_id ASC")
+      .all(sessionId) as any[];
+    return rows.map((r) => ({ memo_id: r.memo_id, text: r.text, created_at: r.created_at }));
   }
 
   close() {

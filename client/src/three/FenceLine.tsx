@@ -66,12 +66,17 @@ export function FenceLine({
 
   return (
     <group position={position} quaternion={quaternion}>
-      {plan.postOffsets.map((x, i) => (
-        <mesh key={`p${i}`} position={[x, postHeight / 2, 0]} castShadow>
-          <boxGeometry args={[POST_WIDTH, postHeight, POST_WIDTH]} />
-          <meshStandardMaterial color={WOOD_POST} roughness={0.95} />
-        </mesh>
-      ))}
+      {plan.postOffsets
+        // Posts never stand inside the gate opening — the GateMarker's own
+        // hinge/latch posts own that span; stray fence posts mid-gap made the
+        // closed gate read as open/misplaced.
+        .filter((x) => !plan.gate || x <= plan.gate.gapStartX + 0.18 || x >= plan.gate.gapEndX - 0.18)
+        .map((x, i) => (
+          <mesh key={`p${i}`} position={[x, postHeight / 2, 0]} castShadow>
+            <boxGeometry args={[POST_WIDTH, postHeight, POST_WIDTH]} />
+            <meshStandardMaterial color={WOOD_POST} roughness={0.95} />
+          </mesh>
+        ))}
       {sections.map((s, si) => {
         const len = s.x1 - s.x0;
         const cx = (s.x0 + s.x1) / 2;

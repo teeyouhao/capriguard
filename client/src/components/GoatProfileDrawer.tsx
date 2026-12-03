@@ -231,7 +231,7 @@ export function GoatProfile({ goatId, onClose, onEdited }: {
               <label>RFID tag
                 <input value={tagId} onChange={(e) => { setTagId(e.target.value); setDirty(true); if (!confirmRfid) setConfirmRfid(true); }} />
                 {confirmRfid && tagId !== hist.goat.tag_id && (
-                  <span className="note">⚠ Reassigning an RFID tag affects scan association. Confirm this is intentional.</span>
+                  <span className="note">Reassigning an RFID tag affects scan association. Confirm this is intentional.</span>
                 )}
               </label>
               <label>Lifecycle status
@@ -431,11 +431,11 @@ function TempTrend({ scans }: { scans: ScanEvent[] }) {
   }).join(" ");
   return (
     <svg width={w} height={h} style={{ background: "var(--surface-elevated)", borderRadius: 8 }} role="img" aria-label="Temperature trend">
-      <path d={path} fill="none" stroke="#2f7bf6" strokeWidth={2} />
+      <path d={path} fill="none" stroke="#3a8288" strokeWidth={2} />
       {temps.map((t, i) => {
         const x = (i / (temps.length - 1)) * (w - 20) + 10;
         const y = h - 10 - ((t - min) / (max - min)) * (h - 20);
-        return <circle key={i} cx={x} cy={y} r={2.5} fill="#1c2733" />;
+        return <circle key={i} cx={x} cy={y} r={2.5} fill="#1e464a" />;
       })}
     </svg>
   );

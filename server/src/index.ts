@@ -12,6 +12,7 @@ import { ScanOrchestrator } from "./orchestrator.js";
 import { MockMLProvider, MockScanSource } from "./providers.js";
 import { RuleBasedSupervisorProvider } from "./supervisor.js";
 import { AuthService } from "./auth.js";
+import { WeatherService } from "./weather.js";
 import { validateDataset } from "./validation.js";
 import type { FarmDataset } from "./types.js";
 
@@ -91,6 +92,7 @@ const app = createApp({
   scanSource: new MockScanSource(() => db.listGoats()[0]?.tag_id ?? "RFID-0001"),
   lowConfidenceThreshold: parseFloat(process.env.LOW_CONFIDENCE_THRESHOLD ?? "0.55"),
   auth: authService,
+  weather: new WeatherService(),
 });
 
 const server = http.createServer(app);

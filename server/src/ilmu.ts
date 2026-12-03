@@ -232,6 +232,7 @@ export class IlmuClient {
     goat: { goat_id: string; name: string; breed: string; age_months: number; pregnant?: boolean; days_pregnant?: number; health_status: string };
     recentTemps: number[];
     nowIso: string;
+    lang?: "en" | "ms" | "zh";
   }): Promise<GestationPredictionResult> {
     const TOTAL = 150;
     const pregnant = Boolean(input.goat.pregnant);
@@ -249,25 +250,71 @@ export class IlmuClient {
           ? "pre_kidding_7d"
           : "monitoring";
 
+    const lang = input.lang ?? "en";
+    const langRule =
+      lang === "ms"
+        ? "Respond in natural Bahasa Melayu."
+        : lang === "zh"
+          ? "Respond in concise Simplified Chinese."
+          : "Respond in concise English.";
+
     const fallbackChecklist = !pregnant
-      ? ["Goat is currently marked non-pregnant; continue routine RFID trough monitoring."]
+      ? [
+          lang === "ms"
+            ? "Kambing ini tidak ditandakan bunting; teruskan pemantauan RFID di palung."
+            : lang === "zh"
+              ? "该山羊当前未标记怀孕；继续保持饲槽 RFID 日常监测。"
+              : "Goat is currently marked non-pregnant; continue routine RFID trough monitoring.",
+        ]
       : preKiddingAlert
-        ? [
-            "Move doe to clean, dry maternity pen (straw bedding) immediately.",
-            "Monitor udder bagging, pelvic ligament relaxation, and appetite twice daily.",
-            "Keep clean towels, iodine navel dip, and vet contact ready for kidding.",
-          ]
-        : [
-            `Trimester ${trimester} nutrition: maintain clean water and mineral lick access.`,
-            "Avoid rough handling or crowding at feeding troughs.",
-            "Recheck body condition and temperature trend weekly.",
-          ];
+        ? lang === "ms"
+          ? [
+              "Pindahkan ibu kambing ke kandang bersalin yang bersih dan kering segera.",
+              "Pantau pembesaran ambing dan kelonggaran ligamen pelvis dua kali sehari.",
+              "Sediakan tuala bersih, iodin tali pusat dan nombor doktor haiwan.",
+            ]
+          : lang === "zh"
+            ? [
+                "立即将母羊转移至铺有干燥垫草的清洁产房。",
+                "每日两次观察乳房膨胀与骨盆韧带松弛情况。",
+                "备好清洁毛巾、脐带碘伏消毒液及兽医紧急联系方式。",
+              ]
+            : [
+                "Move doe to clean, dry maternity pen (straw bedding) immediately.",
+                "Monitor udder bagging, pelvic ligament relaxation, and appetite twice daily.",
+                "Keep clean towels, iodine navel dip, and vet contact ready for kidding.",
+              ]
+        : lang === "ms"
+          ? [
+              `Pemakanan Trimester ${trimester}: pastikan air bersih dan batu garam mineral sentiasa ada.`,
+              "Elakkan kesesakan di palung makanan.",
+              "Semak trend suhu dan keadaan badan setiap minggu.",
+            ]
+          : lang === "zh"
+            ? [
+                `第 ${trimester} 孕期营养：确保洁净饮水与矿物质舔砖充足。`,
+                "避免饲槽拥挤与粗暴驱赶。",
+                "每周复查体况评分与体温趋势。",
+              ]
+            : [
+                `Trimester ${trimester} nutrition: maintain clean water and mineral lick access.`,
+                "Avoid rough handling or crowding at feeding troughs.",
+                "Recheck body condition and temperature trend weekly.",
+              ];
 
     const fallbackSummary = !pregnant
       ? `${input.goat.goat_id} (${input.goat.name}) is not currently flagged as pregnant.`
       : preKiddingAlert
-        ? `PRE-KIDDING WATCH (1-Week Alert): ${input.goat.goat_id} is at day ${daysPregnant}/150 (${daysRemaining} days remaining, est. due ${expectedDue}).`
-        : `${input.goat.goat_id} is at day ${daysPregnant}/150 of gestation (Trimester ${trimester}, ~${daysRemaining} days to due date ${expectedDue}).`;
+        ? lang === "ms"
+          ? `AMARAN 1 MINGGU SEBELUM BERANAK: ${input.goat.goat_id} berada pada hari ${daysPregnant}/150 (baki ${daysRemaining} hari, jangkaan ${expectedDue}).`
+          : lang === "zh"
+            ? `产前 1 周预警：${input.goat.goat_id} 已妊娠 ${daysPregnant}/150 天（距预产期 ${expectedDue} 仅剩 ${daysRemaining} 天）。`
+            : `PRE-KIDDING WATCH (1-Week Alert): ${input.goat.goat_id} is at day ${daysPregnant}/150 (${daysRemaining} days remaining, est. due ${expectedDue}).`
+        : lang === "ms"
+          ? `${input.goat.goat_id} berada pada hari ${daysPregnant}/150 kebuntingan (Trimester ${trimester}, ~${daysRemaining} hari lagi ke ${expectedDue}).`
+          : lang === "zh"
+            ? `${input.goat.goat_id} 当前妊娠 ${daysPregnant}/150 天（第 ${trimester} 孕期，距预产期 ${expectedDue} 约 ${daysRemaining} 天）。`
+            : `${input.goat.goat_id} is at day ${daysPregnant}/150 of gestation (Trimester ${trimester}, ~${daysRemaining} days to due date ${expectedDue}).`;
 
     if (!this.isConfigured() || !pregnant) {
       return {
@@ -295,7 +342,7 @@ export class IlmuClient {
           {
             role: "user",
             content:
-              `Goat ${input.goat.goat_id} (${input.goat.breed}, ${input.goat.age_months}m, health=${input.goat.health_status}) is at day ${daysPregnant} of 150-day gestation (${daysRemaining}d remaining, est due ${expectedDue}). Recent trough temps: ${input.recentTemps.join(", ") || "39.0"}°C. ` +
+              `Goat ${input.goat.goat_id} (${input.goat.breed}, ${input.goat.age_months}m, health=${input.goat.health_status}) is at day ${daysPregnant} of 150-day gestation (${daysRemaining}d remaining, est due ${expectedDue}). Recent trough temps: ${input.recentTemps.join(", ") || "39.0"}°C. ${langRule} ` +
               `Return ONLY JSON: {"summary": string (max 2 sentences, highlight 1-week pre-kidding watch if daysRemaining<=7), "checklist": string[] (3 concise farmer prep steps)}.`,
           },
         ],

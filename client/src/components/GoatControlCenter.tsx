@@ -217,17 +217,33 @@ export function GoatControlCenter({
           </form>
 
           {prediction && (
-            <div className={`gest-pred-box ${prediction.pre_kidding_alert ? "urgent" : ""}`}>
+            <div className={`gest-pred-box gest-pred-enhanced ${prediction.pre_kidding_alert ? "urgent" : ""}`}>
               <div className="gest-pred-head">
-                <strong>{prediction.goat_id} · Day {prediction.days_pregnant}/150</strong>
-                <span className="badge amber">
+                <div className="gest-pred-title">
+                  <span className="material-symbols-rounded" aria-hidden="true">
+                    {prediction.pre_kidding_alert ? "emergency_home" : "pregnant_woman"}
+                  </span>
+                  <strong>{prediction.goat_id} · Day {prediction.days_pregnant}/150</strong>
+                </div>
+                <span className={`preg-chip ${prediction.pre_kidding_alert ? "urgent" : ""}`}>
                   {prediction.pre_kidding_alert ? `1-WEEK WATCH · ${prediction.days_remaining}d left` : `Due ${prediction.expected_due_date}`}
                 </span>
-                <span className="viz-tag">{prediction.model_version}</span>
+                <span className="model-pill">{prediction.model_version}</span>
               </div>
-              <p>{prediction.summary}</p>
-              <ul>
-                {prediction.checklist.map((item, i) => <li key={i}>{item}</li>)}
+              <div className="maternity-bar-track" style={{ margin: "6px 0 10px" }}>
+                <div
+                  className={`maternity-bar-fill ${prediction.pre_kidding_alert ? "urgent" : ""}`}
+                  style={{ width: `${Math.min(100, Math.round((prediction.days_pregnant / 150) * 100))}%` }}
+                />
+              </div>
+              <p className="gest-pred-summary">{prediction.summary}</p>
+              <ul className="gest-pred-checklist">
+                {prediction.checklist.map((item, i) => (
+                  <li key={i}>
+                    <span className="material-symbols-rounded" aria-hidden="true">check_circle</span>
+                    <span>{item}</span>
+                  </li>
+                ))}
               </ul>
               <small>{prediction.disclaimer}</small>
             </div>
@@ -246,7 +262,7 @@ export function GoatControlCenter({
             <input type="text" placeholder="e.g. RFID-0031" value={regTag} onChange={(e) => setRegTag(e.target.value)} required />
           </label>
           <label>
-            Breed (<GoatBreedBadge breed={regBreed} size={14} />)
+            <span className="cc-label-row">Breed <GoatBreedBadge breed={regBreed} size={18} /></span>
             <select value={regBreed} onChange={(e) => setRegBreed(e.target.value)}>
               <option value="Jamnapari">Jamnapari (Brown)</option>
               <option value="Blackberry">Blackberry (Black)</option>

@@ -823,10 +823,12 @@ export function createApp(deps: AppDeps) {
       const recentTemps = scans
         .map((s) => s.temperature_c)
         .filter((t): t is number => typeof t === "number");
+      const lang = (db.getUserLanguage(user.username) ?? "en") as "en" | "ms" | "zh";
       const prediction = await ilmu.predictGestation({
         goat,
         recentTemps,
         nowIso: clock.now().toISOString(),
+        lang,
       });
       ok(res, prediction);
     } catch (err) {

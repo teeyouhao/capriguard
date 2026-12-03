@@ -1,3 +1,4 @@
+// Built with ILMUcode — YTL AI Labs ILMU Vision & GLM-5.3-Flash integration
 import type {
   AffectedGoat,
   FarmContext,

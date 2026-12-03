@@ -1,3 +1,4 @@
+// Built with ILMUcode — Goat Control Center (Gestation AI, Registry, Health)
 import { useEffect, useState, type FormEvent } from "react";
 import { apiGet, apiPatch, apiPost, type GestationAlert, type GestationPredictionResult, type Goat } from "../api";
 import { useAuth } from "../auth/AuthContext";

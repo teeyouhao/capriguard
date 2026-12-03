@@ -2707,3 +2707,86 @@ h1.page-title { font-size: 22px; margin: 2px 0 14px; font-weight: 700; }
   background: #e11d48;
   color: #fff;
 }
+
+
+/* Control Tab Executive 2-Column Layout */
+.control-hero-bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+.control-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #0f5132;
+}
+.control-mini-kpis {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.control-kpi-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 72px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+.control-kpi-pill strong { font-size: 18px; line-height: 1.1; }
+.control-kpi-pill span { font-size: 10.5px; color: var(--text-secondary); font-weight: 600; }
+.control-kpi-pill.pink { border-color: rgba(236, 72, 153, 0.3); color: #9d174d; }
+.control-kpi-pill.urgent { border-color: rgba(225, 29, 72, 0.4); background: rgba(225, 29, 72, 0.06); color: #be123c; }
+.control-layout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.95fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 920px) {
+  .control-layout-grid { grid-template-columns: 1fr; }
+}
+.maternity-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.maternity-row.urgent {
+  background: rgba(236, 72, 153, 0.07);
+  border-color: rgba(236, 72, 153, 0.35);
+}
+.maternity-row-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.maternity-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.1);
+  overflow: hidden;
+}
+.maternity-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f472b6, #ec4899);
+}
+.maternity-bar-fill.urgent {
+  background: linear-gradient(90deg, #f43f5e, #be123c);
+}
+.maternity-row-foot {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}

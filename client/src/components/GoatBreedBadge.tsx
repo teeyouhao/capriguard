@@ -4,8 +4,8 @@ export type BreedTone = "brown" | "black" | "mixed";
 
 export function breedTone(breed: string): BreedTone {
   const b = (breed ?? "").toLowerCase();
-  if (b.includes("mix") || b.includes("boer")) return "mixed";
   if (b.includes("blackberry") || b.includes("katjang") || b.includes("kacang")) return "black";
+  if (b.includes("mix") || b.includes("boer")) return "mixed";
   return "brown"; // Jamnapari
 }
 

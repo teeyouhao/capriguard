@@ -1,3 +1,4 @@
+// Built with ILMUcode — Unified Goats telemetry matrix, filters, and PDPA field log
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { apiGet, apiPost, type FarmSummary, type FieldCheckin, type Goat } from "../api";
